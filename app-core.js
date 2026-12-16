@@ -1,6 +1,6 @@
 /* Life System — reminders: core (auth, reminders store, notifications, quick-add parser) */
 'use strict';
-const VERSION = '2.0.0';
+const VERSION = '2.0.1';
 const CFG = window.LIFE_CONFIG || {};
 const TZ = (Intl.DateTimeFormat().resolvedOptions().timeZone) || 'Asia/Bahrain';
 const $ = (s, el) => (el || document).querySelector(s);

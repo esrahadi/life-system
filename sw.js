@@ -1,5 +1,5 @@
 // Life System service worker: keeps the app available offline and shows reminder pop-ups.
-const VERSION = 'ls-v2.0.0';
+const VERSION = 'ls-v2.0.1';
 const SHELL = ['./', 'index.html', 'config.js', 'manifest.webmanifest', 'supabase.js', 'sched.js', 'app-core.js', 'app-main.js',
   'icon-192.png', 'icon-512.png', 'apple-touch-icon.png', 'badge-72.png',
   'inter-latin-400-normal.woff2', 'inter-latin-500-normal.woff2', 'inter-latin-600-normal.woff2', 'inter-latin-700-normal.woff2'];
