@@ -5,65 +5,10 @@
    A doctor's, pharmacist's or the pack's instructions always come first; doses are only ever what the user types.
    food: before = 30 min before a meal (empty stomach) · with · after = just after eating · after2 = 2 h after a meal (empty stomach) · any
    meal: breakfast · lunch · dinner · bed · custom */
-const MEDLIB = [
-  { k: 'thyroid', use: 'Replaces thyroid hormone when your thyroid doesn’t make enough (an underactive thyroid).', re: /levothyrox|thyrox|euthyrox|eltroxin|synthroid|thyroid/i, rx: true, food: 'before', meal: 'breakfast',
-    why: 'This is a prescription medicine, so follow your doctor’s instructions. It’s usually taken alone on an empty stomach with water, 30–60 minutes before breakfast.',
-    tips: ['Keep iron, calcium, magnesium and multivitamins at least 4 hours away from it.', 'Coffee and milk can also stop it working well, so take it before them.'] },
-  { k: 'multi', use: 'Fills small gaps in the vitamins and minerals you get from food.', re: /multi|centrum|one ?a ?day|supradyn|pregnacare|prenatal|wellwoman|wellman|perfectil|vitabiotics|seven seas|hair.{0,6}(vit|skin)/i, food: 'with', meal: 'lunch',
-    alts: [['lunch', 'with'], ['breakfast', 'with'], ['dinner', 'with']],
-    why: 'A multivitamin mixes vitamins that need fat with ones that don’t, so take it with a meal.',
-    tips: ['Many multivitamins contain calcium, iron or zinc, so keep it about 2 hours away from separate iron or calcium tablets.'] },
-  { k: 'iron', use: 'Your body uses iron to make haemoglobin, which carries oxygen in your blood. It’s used to treat or prevent low iron and iron-deficiency anaemia.', re: /\biron\b|ferrous|ferric|\bferr?o|fefol|feroglobin|maltofer|spatone|ferrograd/i, food: 'before', meal: 'breakfast',
-    alts: [['breakfast', 'before'], ['lunch', 'after2'], ['dinner', 'after2']],
-    why: 'Iron absorbs best on an empty stomach, with water or a glass of orange juice (vitamin C helps it absorb).',
-    tips: ['Keep tea, coffee, milk, calcium and antacids about 2 hours away from it.', 'If it upsets your stomach, taking it with a little food is OK.', 'If your pack says to take it with food, follow the pack.', 'Dark or black stools are normal with iron.'] },
-  { k: 'calcium', use: 'Keeps bones and teeth strong, and helps your muscles and nerves work.', re: /calcium|caltrate|\bcal-?d\b|os-?cal|\btums\b|cacit/i, food: 'with', meal: 'lunch',
-    alts: [['lunch', 'with'], ['dinner', 'with'], ['breakfast', 'with']],
-    why: 'Most calcium tablets (calcium carbonate) need food to absorb well. Calcium citrate works with or without food.',
-    tips: ['Your body takes in about 500 mg or less at a time best, so bigger doses are usually split.', 'Keep it about 2 hours away from iron and zinc, and take it at a different meal from magnesium.'] },
-  { k: 'b12', use: 'Helps make red blood cells and keeps your nerves healthy. It’s used to treat or prevent low B12.', re: /\bb\s*-?\s*12|cobalamin/i, food: 'before', meal: 'breakfast',
-    why: 'B12 dissolves in water, so it doesn’t need food. Morning is best because it can feel energising.',
-    tips: ['If it upsets your stomach, take it with breakfast instead — that’s fine.', 'Under-the-tongue tablets: let it dissolve fully.', 'B12 injections: follow your clinic’s schedule.'] },
-  { k: 'bcomplex', use: 'A mix of B vitamins that help your body turn food into energy and keep nerves healthy.', re: /b[\s-]*complex|\bvit(amin)?\s*-?\s*b\b|\bb[\s-]?(50|100)\b|neurobion/i, food: 'with', meal: 'breakfast',
-    why: 'Take B vitamins in the morning, as they can feel energising. With breakfast is gentler on the stomach.',
-    tips: ['Bright yellow pee is normal with B vitamins.'] },
-  { k: 'folic', use: 'Helps your body make new cells and red blood cells. It’s especially important before and in early pregnancy.', re: /fol(ic|ate)|\bb\s*9\b|folacin/i, food: 'any', meal: 'breakfast',
-    why: 'Folic acid works with or without food. Pick a time you’ll remember — breakfast is easy.' },
-  { k: 'vitd', use: 'Helps your body absorb calcium for strong bones and teeth, and supports your muscles and immune system. It’s used to treat or prevent low vitamin D.', re: /\bvit(amin)?\s*-?\s*d\s*[23]?\b|\bd\s*[23]\b|calciferol|\bdevarol|\bd-?vit/i, food: 'with', meal: 'lunch',
-    why: 'Vitamin D dissolves in fat, so take it with a meal that has some fat in it (eggs, cheese, olive oil, nuts…) — usually your biggest meal.',
-    tips: ['High-dose capsules (weekly or monthly): take it on the day your doctor told you, and don’t double up if you miss one — ask your doctor.'] },
-  { k: 'vitc', use: 'Supports your immune system and skin, and helps your body absorb iron.', re: /\bvit(amin)?\s*-?\s*c\b|ascorb/i, food: 'any', meal: 'breakfast',
-    why: 'Vitamin C works with or without food. Take it with food if it upsets your stomach.' },
-  { k: 'magnesium', use: 'Helps your muscles, nerves and energy. Some types (like magnesium citrate) also ease constipation.', re: /magnes|\bmag\b/i, food: 'with', meal: 'dinner',
-    alts: [['dinner', 'with'], ['lunch', 'with'], ['bed', 'any']],
-    why: 'Taking magnesium with food helps avoid an upset stomach or loose stools. Many people take it in the evening, and magnesium glycinate is often taken before bed.',
-    tips: ['Take it at a different meal from calcium.'] },
-  { k: 'zinc', use: 'Supports your immune system, wound healing, skin and hair.', re: /\bzinc\b|\bzn\b/i, food: 'after2', meal: 'dinner',
-    alts: [['dinner', 'after2'], ['lunch', 'after2'], ['breakfast', 'before']],
-    why: 'Zinc works best 1 hour before or 2 hours after a meal. If it upsets your stomach, take it with a meal.',
-    tips: ['Keep it about 2 hours away from iron and calcium.'] },
-  { k: 'omega', use: 'Healthy fats (EPA and DHA) for your heart and brain.', re: /omega|fish\s*oil|cod\s*liver|\bepa\b|\bdha\b|krill/i, food: 'with', meal: 'lunch',
-    why: 'Omega-3 absorbs better with a meal, and you get fewer fishy burps.' },
-  { k: 'biotin', use: 'A B vitamin that’s often taken for hair, skin and nails.', re: /biotin|\bb\s*7\b/i, food: 'any', meal: 'breakfast',
-    why: 'Biotin works with or without food. Pick a time you’ll remember.',
-    tips: ['Important: biotin can change some blood test results (including thyroid and heart tests). Tell your doctor and the lab you take it, and ask whether to pause it before blood tests.'] },
-  { k: 'k2', use: 'Helps your blood clot normally and helps build strong bones.', re: /\bk\s*2\b|\bvit(amin)?\s*-?\s*k\b|menaquinone|\bmk-?7\b/i, food: 'with', meal: 'lunch',
-    why: 'Vitamin K dissolves in fat, so take it with a meal — it’s often taken together with vitamin D.',
-    tips: ['If you take a blood thinner such as warfarin, check with your doctor before taking vitamin K.'] },
-  { k: 'vitae', use: 'Vitamin A supports your eyesight, skin and immunity; vitamin E helps protect your cells from damage.', re: /\bvit(amin)?\s*-?\s*[ae]\b|retinol|tocopherol/i, food: 'with', meal: 'lunch',
-    why: 'Vitamins A and E dissolve in fat, so take them with a meal.',
-    tips: ['Don’t take more than your pack or doctor says — too much vitamin A can be harmful.'] },
-  { k: 'probiotic', use: '‘Good’ bacteria that support your gut and digestion.', re: /probiotic|lactobac|bifido/i, food: 'any', meal: 'breakfast',
-    why: 'Probiotics differ — some packs say empty stomach, others with food, so follow yours. Taking it at the same time every day matters most.' },
-  { k: 'collagen', use: 'A protein that’s often taken for skin, hair, nails and joints.', re: /collagen/i, food: 'any', meal: 'breakfast', why: 'Collagen works with or without food. Pick a time you’ll remember.' }
-];
-const MED_QUICK = ['Vitamin D', 'Vitamin B12', 'Iron', 'Folic acid', 'Vitamin C', 'Calcium', 'Magnesium', 'Zinc', 'Omega-3', 'Multivitamin', 'Biotin'];
-// minimum gap in hours between doses of these
-const MED_SPACE = [['iron', 'calcium', 2], ['iron', 'zinc', 2], ['iron', 'multi', 2], ['calcium', 'zinc', 2], ['calcium', 'magnesium', 2], ['calcium', 'multi', 2],
-  ['thyroid', 'iron', 4], ['thyroid', 'calcium', 4], ['thyroid', 'magnesium', 4], ['thyroid', 'multi', 4]];
+/* the library (MEDLIB, MED_QUICK, MED_SPACE, MED_CAUTION) lives in app-medlib.js */
 const MED_FOOD = [['before', 'Before food'], ['with', 'With food'], ['after', 'After food'], ['after2', '2 h after food'], ['any', 'Any time']];
 const MED_MEAL = [['breakfast', 'Breakfast'], ['lunch', 'Lunch'], ['dinner', 'Dinner'], ['bed', 'Bedtime'], ['custom', 'Pick a time']];
-const MED_OFTEN = [['d1', 'Every day'], ['w', 'Every week'], ['m', 'Every month'], ['n', 'Every few days']];
+const MED_OFTEN = [['d1', 'Every day'], ['w', 'Every week'], ['m', 'Every month'], ['n', 'Every few days'], ['c', 'On & off cycle']];
 const MEAL_ORDER = { breakfast: 0, lunch: 1, dinner: 2, bed: 3, custom: 4 };
 
 /* ---------- my meal times (synced between phone and laptop) ---------- */
@@ -201,8 +146,18 @@ function dayState(r, snoozes) {
 
 const Meds = (() => {
   const S2 = { m: null };
-  const libOf = name => { const n = String(name || ''); return n.trim() ? MEDLIB.find(x => x.re.test(n)) || null : null; };
+  const libOf = (name, generic) => {
+    for (const n of [name, generic]) { const t = String(n || '').trim(); if (!t) continue; const f = MEDLIB.find(x => x.re.test(t)); if (f) return f; }
+    return null;
+  };
   const libByKey = k => MEDLIB.find(x => x.k === k) || null;
+  // the groups a medicine belongs to, for the timing and "don't combine" checks
+  function tagsOf(med) {
+    const lib = (med.key && libByKey(med.key)) || libOf(med.name, med.generic);
+    const t = lib ? lib.tags.slice() : [];
+    if (med.fda && !t.includes('rx')) t.push('rx');
+    return t;
+  }
   const hmToMin = s => Sched.hm(s);
   const minToHm = v => { v = ((v % 1440) + 1440) % 1440; return pad(Math.floor(v / 60)) + ':' + pad(v % 60); };
   const T12 = s => Sched.t12(s);
@@ -239,10 +194,19 @@ const Meds = (() => {
   }
   function oftenText(rule) {
     if (!rule) return '';
+    if (rule.kind === 'days' && rule.cycle) return (rule.cycle.on | 0) + ' days on, ' + (rule.cycle.off | 0) + ' days off';
     if (rule.kind === 'days') return (rule.every | 0) > 1 ? 'Every ' + rule.every + ' days' : 'Every day';
     if (rule.kind === 'weekly') { const d = (rule.days || []).slice().sort(); return d.length === 7 ? 'Every day' : 'Every week on ' + d.map(x => DN[x]).join(', '); }
     if (rule.kind === 'monthly') { const n = rule.dom || 1, s = ['th', 'st', 'nd', 'rd'], v = n % 100; return 'Every month on the ' + n + (s[(v - 20) % 10] || s[v] || s[0]); }
     return '';
+  }
+  // where today falls in an on/off cycle, in plain words
+  function cycleStatus(rule) {
+    if (!rule || !rule.cycle) return '';
+    const d = new Date(), c = Sched.cyclePos(rule, d.getFullYear(), d.getMonth() + 1, d.getDate());
+    if (!c) return 'Starts ' + niceDay(rule.cycle.start);
+    if (c.taking) return 'Day ' + (c.pos + 1) + ' of ' + c.on + ' · break from ' + niceDay(addDays(todayKey(), c.on - c.pos));
+    return 'Break · back on ' + niceDay(addDays(todayKey(), c.on + c.off - c.pos));
   }
   const takenToday = r => !!(r.rule.lastDone && dkey(new Date(Date.parse(r.rule.lastDone))) === todayKey());
   function nextFor(rule, lastDone, start) {
@@ -252,26 +216,56 @@ const Meds = (() => {
     return Sched.first(rule, Date.now(), s);
   }
   // spacing checks
-  function gapNeeded(a, b) { for (const [x, y, h] of MED_SPACE) if ((a === x && b === y) || (a === y && b === x)) return h; return 0; }
+  // a dose of A must be `bef` hours before the next B and `aft` hours after the last B (both are taken every day)
   function clash(doses) {
-    const out = [];
+    const out = [], seen = new Set(), mod = v => ((v % 1440) + 1440) % 1440;
     for (let i = 0; i < doses.length; i++) for (let j = i + 1; j < doses.length; j++) {
       const a = doses[i], b = doses[j];
-      if (a.g === b.g || !a.key || !b.key) continue;
-      const h = gapNeeded(a.key, b.key); if (!h) continue;
-      let d = Math.abs(a.min - b.min); d = Math.min(d, 1440 - d);
-      if (d < h * 60) out.push({ a, b, h, d });
+      if (a.g === b.g) continue;
+      for (const [x, y, bef, aft] of MED_SPACE) {
+        for (const [p, q] of [[a, b], [b, a]]) {
+          if (!(p.tags || []).includes(x) || !(q.tags || []).includes(y)) continue;
+          const until = mod(q.min - p.min), since = mod(p.min - q.min);
+          if (until >= bef * 60 && since >= aft * 60) continue;
+          const k = [p.g, q.g].sort().join('|') + p.min + '|' + q.min;
+          if (seen.has(k)) continue; seen.add(k);
+          out.push({ a: p, b: q, bef, aft, d: Math.min(until, since) });
+        }
+      }
     }
     return out;
   }
+  function clashText(x) {
+    return x.bef === x.aft ? `Keep ${esc(x.a.name)} and ${esc(x.b.name)} at least ${x.bef} hours apart so they don’t block each other.`
+      : `Take ${esc(x.a.name)} at least ${x.bef} hours before, or ${x.aft} hours after, ${esc(x.b.name)}.`;
+  }
+  // pairs that shouldn't be combined without asking a doctor or pharmacist (whatever the timing)
+  function cautions(items) {
+    const out = [], seen = new Set();
+    for (let i = 0; i < items.length; i++) for (let j = i + 1; j < items.length; j++) {
+      const a = items[i], b = items[j]; if (a.g === b.g) continue;
+      for (const [x, y, text] of MED_CAUTION) {
+        let p = null, q = null;
+        if (a.tags.includes(x) && b.tags.includes(y)) { p = a; q = b; } else if (b.tags.includes(x) && a.tags.includes(y)) { p = b; q = a; }
+        if (!p) continue;
+        const k = [a.g, b.g].sort().join('|');
+        if (!seen.has(k)) { seen.add(k); out.push({ a: p, b: q, text }); }
+        break;
+      }
+    }
+    return out;
+  }
+  const cautionLine = x => `<b>${esc(x.a.name)} + ${esc(x.b.name)}:</b> ${esc(x.text)}`;
   function existingDoses(exceptG) {
     const out = [];
     for (const r of rows()) {
       const med = r.rule.med; if (r.enabled === false || med.g === exceptG) continue;
-      const key = med.key || (libOf(med.name) || {}).k;
-      out.push({ g: med.g, key, name: med.name, min: hmToMin(r.rule.at), at: r.rule.at });
+      out.push({ g: med.g, tags: tagsOf(med), name: med.name, min: hmToMin(r.rule.at), at: r.rule.at });
     }
     return out;
+  }
+  function existingItems(exceptG) {
+    return groupsOf().filter(G => G.enabled && G.g !== exceptG).map(G => ({ g: G.g, name: G.med.name, tags: tagsOf(G.med), generic: G.med.generic || '' }));
   }
   const gapText = d => d < 60 ? (d === 0 ? 'at the same time' : d + ' min apart') : (Math.round(d / 30) / 2) + ' h apart';
 
@@ -286,7 +280,7 @@ const Meds = (() => {
     const cands = lib.alts || [[lib.meal, lib.food]];
     for (const [meal, food] of cands) {
       const min = hmToMin(doseTime(meal, food));
-      if (!clash(others.concat([{ g: '_new', key: lib.k, name: '', min }])).length) return { meal, food, moved: meal !== lib.meal || food !== lib.food };
+      if (!clash(others.concat([{ g: '_new', tags: lib.tags, name: '', min }])).length) return { meal, food, moved: meal !== lib.meal || food !== lib.food };
     }
     return { meal: lib.meal, food: lib.food };
   }
@@ -334,13 +328,14 @@ const Meds = (() => {
     const nx = G.list.map(r => r.next_at ? Date.parse(r.next_at) : 0).filter(Boolean).sort((a, b) => a - b)[0];
     return `<div class="item">${thumb(G.g) || '<div class="ico">💊</div>'}<div class="body" data-a="med-edit" data-g="${esc(G.g)}">
         <div class="t">${esc(med.name)}${med.dose ? ' <span class="dose">' + esc(med.dose) + '</span>' : ''}</div>
-        <div class="m">${when}<br>${esc(oftenText(first.rule))}${G.enabled ? (nx ? ' · next ' + esc(whenText(nx, true)) : '') : ' · paused'}${first.rule.nag ? ' · keeps reminding' : ''}</div>${G.enabled ? dots(G.list) : ''}</div>
+        <div class="m">${when}<br>${esc(oftenText(first.rule))}${G.enabled ? (nx ? ' · next ' + esc(whenText(nx, true)) : '') : ' · paused'}${first.rule.nag ? ' · keeps reminding' : ''}${G.enabled && first.rule.cycle ? '<br><span class="pill">' + esc(cycleStatus(first.rule)) + '</span>' : ''}</div>${G.enabled ? dots(G.list) : ''}</div>
       <button class="switch ${G.enabled ? 'on' : ''}" data-a="med-toggle" data-g="${esc(G.g)}" aria-label="On or off"></button></div>`;
   }
   function warningsHTML() {
-    const c = clash(existingDoses(null));
-    if (!c.length) return '';
-    return `<div class="sec">⚠️ Good to know</div><div class="card pad">${c.map(x => `<p class="warnline"><b>${esc(x.a.name)}</b> (${esc(T12(x.a.at))}) and <b>${esc(x.b.name)}</b> (${esc(T12(x.b.at))}) are ${gapText(x.d)}. Keep them at least ${x.h} hours apart so they don’t block each other — tap one to change its time.</p>`).join('')}</div>`;
+    const c = clash(existingDoses(null)), k = cautions(existingItems(null));
+    if (!c.length && !k.length) return '';
+    return `<div class="sec">⚠️ Good to know</div><div class="card pad">${c.map(x => `<p class="warnline">⏰ <b>${esc(x.a.name)}</b> (${esc(T12(x.a.at))}) and <b>${esc(x.b.name)}</b> (${esc(T12(x.b.at))}) are ${gapText(x.d)}. ${clashText(x)} Tap one to change its time.</p>`).join('')}
+      ${k.map(x => `<p class="warnline">🚫 ${cautionLine(x)}</p>`).join('')}</div>`;
   }
   function summary() {
     const L = todayList(); if (!rows().length) return null;
@@ -376,19 +371,20 @@ const Meds = (() => {
   function stateFromGroup(g) {
     const list = rows().filter(r => r.rule.med.g === g); if (!list.length) return null;
     const r0 = list[0], med = r0.rule.med, rule = r0.rule;
-    const often = rule.kind === 'weekly' ? 'w' : rule.kind === 'monthly' ? 'm' : (rule.every | 0) > 1 ? 'n' : 'd1';
+    const often = rule.cycle ? 'c' : rule.kind === 'weekly' ? 'w' : rule.kind === 'monthly' ? 'm' : (rule.every | 0) > 1 ? 'n' : 'd1';
     const custom = list.find(r => r.rule.med.meal === 'custom');
     return {
       g, name: med.name, dose: med.dose || '', food: med.food || 'any', meals: list.map(r => r.rule.med.meal), custom: custom ? custom.rule.at : '21:00',
       often, days: rule.days && rule.days.length ? rule.days.slice() : [new Date().getDay()], dom: rule.dom || new Date().getDate(), every: rule.every || 2,
       start: r0.next_at ? dkey(new Date(Date.parse(r0.next_at))) : todayKey(), nag: !!rule.nag, note: med.note || '', touched: true, key: med.key || null, rows: list,
-      gid: g, photo: Photos.get(g), photoChanged: false
+      gid: g, photo: Photos.get(g), photoChanged: false, generic: med.generic || '', fda: med.fda ? Object.assign({ status: 'ok' }, med.fda) : null,
+      con: rule.cycle ? rule.cycle.on : 10, coff: rule.cycle ? rule.cycle.off : 5, cstart: rule.cycle ? rule.cycle.start : todayKey()
     };
   }
   function openForm(opt) {
     opt = opt || {};
     const st = opt.g ? stateFromGroup(opt.g) : null;
-    S2.m = st || { g: null, name: opt.name || '', dose: '', food: null, meals: [], custom: '21:00', often: 'd1', oftenTouched: false, days: [new Date().getDay()], dom: new Date().getDate(), every: 2, start: todayKey(), nag: true, note: '', touched: false, key: null, rows: [], gid: 'g' + uid(), photo: null, photoChanged: false };
+    S2.m = st || { g: null, name: opt.name || '', dose: '', food: null, meals: [], custom: '21:00', often: 'd1', oftenTouched: false, days: [new Date().getDay()], dom: new Date().getDate(), every: 2, start: todayKey(), nag: true, note: '', touched: false, key: null, rows: [], gid: 'g' + uid(), photo: null, photoChanged: false, generic: '', fda: null, con: 10, coff: 5, cstart: todayKey() };
     const m = S2.m;
     openSheet(`<h3>${m.g ? 'Edit' : 'Add a vitamin or medicine'}<span class="grow"></span>${CLOSE}</h3>
       <div class="field"><label for="m-name">Name</label><input class="inp big" id="m-name" placeholder="e.g. Vitamin D3, Iron, B12" autocomplete="off" value="${esc(m.name)}"></div>
@@ -411,12 +407,15 @@ const Meds = (() => {
     const box = $('#sheetBox');
     box.oninput = e => {
       const id = e.target.id;
-      if (id === 'm-name') { m.name = e.target.value; $('#m-quick').classList.toggle('hidden', !!m.name.trim()); applyLib(); renderPhoto(); }
+      if (id === 'm-name') { m.name = e.target.value; if (m.fda && m.fda.q !== m.name.trim()) { m.fda = null; m.generic = ''; } $('#m-quick').classList.toggle('hidden', !!m.name.trim()); applyLib(); renderPhoto(); }
       else if (id === 'm-dose') { m.dose = e.target.value; autoOften(); }
       else if (id === 'm-note') m.note = e.target.value;
       else if (id === 'm-custom') m.custom = e.target.value;
       else if (id === 'm-every') m.every = Math.max(1, parseInt(e.target.value, 10) || 1);
       else if (id === 'm-start') m.start = e.target.value || todayKey();
+      else if (id === 'm-con') m.con = Math.max(1, parseInt(e.target.value, 10) || 1);
+      else if (id === 'm-coff') m.coff = Math.max(1, parseInt(e.target.value, 10) || 1);
+      else if (id === 'm-cstart') m.cstart = e.target.value || todayKey();
       refresh();
     };
     box.onchange = async e => {
@@ -441,6 +440,7 @@ const Meds = (() => {
       const a = e.target.closest('[data-sa]'); if (!a) return;
       if (a.dataset.sa === 'm-save') return save();
       if (a.dataset.sa === 'm-del') return del();
+      if (a.dataset.sa === 'm-fda') return lookup();
       if (a.dataset.sa === 'm-rmph') { m.photo = null; m.photoChanged = true; return renderPhoto(); }
       if (a.dataset.sa === 'm-view' && m.photo) return viewPhoto(m.photo, m.name, m.dose);
       if (a.dataset.sa === 'm-usealt') { const s = suggest(libOf(m.name), m.g); if (s) { m.meals = [s.meal]; m.food = s.food; m.touched = true; refresh(); } }
@@ -459,7 +459,7 @@ const Meds = (() => {
     if (el._h !== h) { el._h = h; el.innerHTML = h; }
   }
   function applyLib() {
-    const m = S2.m, lib = libOf(m.name);
+    const m = S2.m, lib = libOf(m.name, m.generic);
     m.key = lib ? lib.k : null;
     if (m.touched) return;
     const s = suggest(lib, m.g);
@@ -483,6 +483,8 @@ const Meds = (() => {
     const m = S2.m, el = $('#m-oftenx'); if (!el) return;
     if (m.often === 'w') el.innerHTML = `<div class="field"><label>On</label><div class="days7" id="m-days">${DN.map((n, i) => `<button type="button" data-d="${i}" class="${m.days.includes(i) ? 'on' : ''}">${n}</button>`).join('')}</div></div>`;
     else if (m.often === 'm') el.innerHTML = `<div class="field"><label for="m-dom">On this day of every month</label><select class="inp" id="m-dom">${Array.from({ length: 31 }, (_, i) => i + 1).map(n => `<option value="${n}" ${n === m.dom ? 'selected' : ''}>${n}</option>`).join('')}</select><span class="sub">If a month is shorter (like February), you’ll be reminded on its last day.</span></div>`;
+    else if (m.often === 'c') el.innerHTML = `<div class="grid2"><div class="field"><label for="m-con">Take it for … days</label><input class="inp" type="number" min="1" inputmode="numeric" id="m-con" value="${m.con}"></div><div class="field"><label for="m-coff">Then stop for … days</label><input class="inp" type="number" min="1" inputmode="numeric" id="m-coff" value="${m.coff}"></div></div>
+      <div class="field"><label for="m-cstart">First day of this round of taking it</label><input class="inp" type="date" id="m-cstart" value="${esc(m.cstart)}"><span class="sub">Already part-way through? Pick the day this round started — the app works out the rest.</span></div>`;
     else if (m.often === 'n') el.innerHTML = `<div class="grid2"><div class="field"><label for="m-every">Every … days</label><input class="inp" type="number" min="2" inputmode="numeric" id="m-every" value="${m.every}"></div><div class="field"><label for="m-start">Starting</label><input class="inp" type="date" id="m-start" value="${esc(m.start)}"></div></div>`;
     else el.innerHTML = '';
   }
@@ -497,8 +499,11 @@ const Meds = (() => {
       else if (m.often === 'n') Object.assign(rule, { kind: 'days', every: Math.max(2, m.every | 0 || 2) });
       else if (m.often === 'w') Object.assign(rule, { kind: 'weekly', days: m.days.slice().sort() });
       else if (m.often === 'm') Object.assign(rule, { kind: 'monthly', dom: m.dom });
+      else if (m.often === 'c') Object.assign(rule, { kind: 'days', every: 1, cycle: { on: Math.max(1, m.con | 0), off: Math.max(1, m.coff | 0), start: m.cstart || todayKey() } });
       if (m.nag) { rule.nag = Prefs.get().nag || 10; rule.nagMax = 6; }
       rule.med = { g: m.gid, name: m.name.trim(), dose: m.dose.trim(), food, meal, key: m.key || null, note: m.note.trim() };
+      if (m.generic) rule.med.generic = m.generic;
+      if (m.fda && m.fda.status === 'ok') rule.med.fda = { brand: m.fda.brand, generic: m.fda.generic, use: m.fda.use, how: m.fda.how, food: m.fda.food || '' };
       const label = doseLabel(meal, food, at);
       out.push({ meal, at, rule, label, title: '💊 ' + rule.med.name + (rule.med.dose ? ' · ' + rule.med.dose : ''), note: label + (rule.med.note ? ' · ' + rule.med.note : '') });
     }
@@ -506,19 +511,20 @@ const Meds = (() => {
   }
   function refresh() {
     const m = S2.m; if (!m || !$('#m-food')) return;
-    const lib = libOf(m.name);
+    const lib = libOf(m.name, m.generic);
     // tip box
     let tip = '';
     if (lib) {
       const sug = m.sug && !m.g && !m.touched ? m.sug : null;
-      tip = `<div class="tipbox"><b>💡 ${esc(m.name.trim())}</b>${lib.use ? '<p><b class="h">What it’s for</b>' + esc(lib.use) + '</p>' : ''}<p><b class="h">When to take it</b>${esc(lib.why)}</p>
+      tip = `<div class="tipbox"><b>💡 ${esc(m.name.trim())}</b>${lib.rx ? '<p class="rxnote">💊 Prescription medicine — always follow your doctor’s instructions and the leaflet.</p>' : ''}${lib.use ? '<p><b class="h">What it’s for</b>' + esc(lib.use) + '</p>' : ''}<p><b class="h">When to take it</b>${esc(lib.why)}</p>
         ${sug && sug.withIron ? '<p>You take iron, so I’ve put it with your iron — vitamin C helps iron absorb.</p>' : ''}
         ${sug && sug.moved ? '<p>I picked a time that keeps it apart from your other vitamins.</p>' : ''}
         ${lib.tips && lib.tips.length ? '<ul>' + lib.tips.map(t => '<li>' + esc(t) + '</li>').join('') + '</ul>' : ''}
         <small>General guidance. If your doctor, pharmacist or the pack says something different, follow them.</small></div>`;
-    } else if (m.name.trim().length >= 3) {
-      tip = `<div class="tipbox plain"><b>💊 ${esc(m.name.trim())}</b><p>I don’t have information on this one. Check the leaflet in the box, or ask your doctor or pharmacist what it’s for and when to take it — then choose below.</p></div>`;
+    } else if (m.name.trim().length >= 3 && !(m.fda && m.fda.status === 'ok')) {
+      tip = `<div class="tipbox plain"><b>💊 ${esc(m.name.trim())}</b><p>This one isn’t in my built-in list. Look it up in the official medicine database, or check the leaflet in the box and choose below.</p></div>`;
     }
+    tip += fdaHTML(lib);
     $('#m-tip').innerHTML = tip;
     // dose hints
     let hint = '';
@@ -533,11 +539,18 @@ const Meds = (() => {
     $('#m-often').innerHTML = MED_OFTEN.map(([v, l]) => `<button type="button" class="chip ${m.often === v ? 'on' : ''}" data-v="${v}">${l}</button>`).join('');
     // spacing warning
     const doses = build();
-    const mine = doses.map(d => ({ g: '_me', key: m.key, name: m.name.trim() || 'This', min: hmToMin(d.at), at: d.at }));
+    const myTags = (lib ? lib.tags : []).concat(m.fda && m.fda.status === 'ok' ? ['rx'] : []);
+    const mine = doses.map(d => ({ g: '_me', tags: myTags, name: m.name.trim() || 'This', min: hmToMin(d.at), at: d.at }));
     const c = clash(existingDoses(m.g).concat(mine)).filter(x => x.a.g === '_me' || x.b.g === '_me');
+    const k = m.name.trim() ? cautions(existingItems(m.g).concat([{ g: '_me', name: m.name.trim(), tags: myTags }])).filter(x => x.a.g === '_me' || x.b.g === '_me') : [];
+    const hits = m.fda && m.fda.status === 'ok' ? (m.fda.hits || []) : [];
     const s = suggest(lib, m.g);
-    $('#m-warn').innerHTML = c.length ? `<div class="banner warn" style="margin:12px 0 0">${c.map(x => { const o = x.a.g === '_me' ? x.b : x.a, me = x.a.g === '_me' ? x.a : x.b; return `<b>${esc(T12(me.at))} is ${gapText(x.d)} from your ${esc(o.name)} (${esc(T12(o.at))})</b>Keep them at least ${x.h} hours apart so they don’t block each other.`; }).join('<br>')}
-      ${s && lib && lib.alts ? '<div style="margin-top:8px"><button class="btn small" data-sa="m-usealt">Use a time that fits</button></div>' : ''}</div>` : '';
+    let warn = '';
+    if (c.length) warn += `<div class="banner warn" style="margin:12px 0 0"><b>⏰ Wrong timing</b>${c.map(x => { const o = x.a.g === '_me' ? x.b : x.a, me = x.a.g === '_me' ? x.a : x.b; return `${esc(T12(me.at))} is ${x.d === 0 ? 'the same time as' : gapText(x.d) + ' from'} your ${esc(o.name)} (${esc(T12(o.at))}). ${clashText(x)}`; }).join('<br>')}
+      ${s && lib && lib.alts ? '<div style="margin-top:8px"><button class="btn small" data-sa="m-usealt">Use a time that fits</button></div>' : ''}</div>`;
+    if (k.length) warn += `<div class="banner warn" style="margin:12px 0 0"><b>🚫 Check before taking these together</b>${k.map(cautionLine).join('<br>')}</div>`;
+    if (hits.length) warn += `<div class="banner" style="margin:12px 0 0"><b>📄 Its official label mentions your other items</b>${hits.map(h => `<b style="display:inline">${esc(h.name)}:</b> “${esc(h.text)}”`).join('<br>')}<br><span class="sub">Ask your pharmacist how far apart to take them.</span></div>`;
+    $('#m-warn').innerHTML = warn;
     // preview
     let prev;
     if (!m.name.trim()) prev = '<span>💊</span><span class="sub">Type the name, or tap one above. Then add your dose.</span>';
@@ -546,12 +559,83 @@ const Meds = (() => {
     else if (m.often === 'w' && !m.days.length) prev = '<span>📅</span><span class="sub">Pick at least one day.</span>';
     else {
       const start = m.often === 'n' ? Parse.at(m.start || todayKey(), '00:00') : null;
+      const cyc = m.often === 'c' ? cycleStatus(doses[0].rule) : '';
       const ex = id => (S2.m.rows || []).find(r => r.rule.med.meal === id);
-      prev = `<span>💊</span><span><b>${esc(m.name.trim())}${m.dose.trim() ? ' · ' + esc(m.dose.trim()) : ''}</b><br>${doses.map(d => `<span class="sub">${mealIcon(d.meal)} ${esc(d.label)} · ${esc(T12(d.at))}</span><br>`).join('')}<span class="sub">${esc(oftenText(doses[0].rule))}${m.nag ? ' · keeps reminding until Taken' : ''}</span><br><span class="sub">First reminder: <b>${esc(whenText(Math.min(...doses.map(d => { const old = ex(d.meal); return nextFor(d.rule, old && old.rule.lastDone, start); }))))}</b></span></span>`;
+      prev = `<span>💊</span><span><b>${esc(m.name.trim())}${m.dose.trim() ? ' · ' + esc(m.dose.trim()) : ''}</b><br>${doses.map(d => `<span class="sub">${mealIcon(d.meal)} ${esc(d.label)} · ${esc(T12(d.at))}</span><br>`).join('')}<span class="sub">${esc(oftenText(doses[0].rule))}${m.nag ? ' · keeps reminding until Taken' : ''}</span><br>${cyc ? '<span class="sub">' + esc(cyc) + '</span><br>' : ''}<span class="sub">Next reminder: <b>${esc(whenText(Math.min(...doses.map(d => { const old = ex(d.meal); return nextFor(d.rule, old && old.rule.lastDone, start); }))))}</b></span></span>`;
     }
     $('#m-prev').innerHTML = prev;
     const ok = m.name.trim() && m.meals.length && m.often && !(m.often === 'w' && !m.days.length) && !(m.meals.includes('custom') && !m.custom);
     $('#m-save').disabled = !ok;
+  }
+  /* ---------- official label lookup (US FDA drug label database, free and public) ---------- */
+  const FDA_TAGWORDS = { iron: ['iron'], calcium: ['calcium'], magnesium: ['magnesium'], zinc: ['zinc'], antacid: ['antacid'], multi: ['multivitamin', 'vitamins'], vitd: ['vitamin d'], vitc: ['vitamin c', 'ascorbic'], vita: ['vitamin a'], vitk: ['vitamin k'], potassium: ['potassium'], omega: ['fish oil', 'omega-3'], bloodthinner: ['anticoagulant', 'warfarin'], nsaid: ['nsaid', 'ibuprofen', 'aspirin'], contracept: ['contraceptive'], stjohns: ["st. john's wort", 'st john'] };
+  const clean = (t, n) => {
+    t = String(t || '').replace(/\s+/g, ' ').replace(/^\s*(\d+(\.\d+)?\s*)?(INDICATIONS? (AND|&) USAGE|DOSAGE (AND|&) ADMINISTRATION|DIRECTIONS|USES?|PURPOSE)\s*:?\s*/i, '').trim();
+    if (t.length <= n) return t;
+    const cut = t.slice(0, n), dot = cut.lastIndexOf('. ');
+    return (dot > n * 0.5 ? cut.slice(0, dot + 1) : cut.replace(/\s+\S*$/, '') + '…');
+  };
+  const sentenceWith = (text, word) => {
+    const re = new RegExp('[^.]*\\b' + word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b[^.]*\\.?', 'i');
+    const m = String(text || '').replace(/\s+/g, ' ').match(re);
+    return m ? clean(m[0].trim(), 220) : '';
+  };
+  function fdaHTML(lib) {
+    const m = S2.m, f = m.fda, name = m.name.trim();
+    if (name.length < 3) return '';
+    if (!f) return (!lib || lib.rx) ? `<button type="button" class="btn small fdabtn" data-sa="m-fda">📄 ${lib ? 'See the official leaflet info' : 'Look it up in the official medicine database'}</button>` : '';
+    if (f.status === 'loading') return '<p class="sub" style="margin:8px 0 0">Looking it up…</p>';
+    if (f.status === 'none') return `<div class="tipbox plain"><p>I couldn’t find “${esc(f.q)}” in the database. Try the <b>generic name</b> — it’s printed on the box, usually under the brand name (for example “minoxidil” or “isotretinoin”).</p></div>`;
+    if (f.status === 'error') return `<div class="tipbox plain"><p>The lookup didn’t work right now (${esc(f.msg || 'no connection')}). Try again later.</p><button type="button" class="btn small" data-sa="m-fda">Try again</button></div>`;
+    const matched = !libOf(m.name) && libOf('', f.generic);
+    return `<div class="tipbox fda"><b>📄 Official label: ${esc(f.brand || f.generic)}${f.generic && f.brand && f.generic.toLowerCase() !== f.brand.toLowerCase() ? ' (' + esc(f.generic.toLowerCase()) + ')' : ''}</b>
+      ${matched ? '<p>That’s <b>' + esc(f.generic.toLowerCase()) + '</b> — I know the timing rules for it, so the checks below include it.</p>' : ''}
+      ${f.use ? '<p><b class="h">What it’s for</b>' + esc(f.use) + '</p>' : ''}${f.how ? '<p><b class="h">How it’s taken</b>' + esc(f.how) + '</p>' : ''}${f.food ? '<p><b class="h">Food</b>“' + esc(f.food) + '”</p>' : ''}
+      <small>From the US FDA drug label database. Brands and strengths can differ in Bahrain — your prescription and pharmacist come first.</small></div>`;
+  }
+  async function lookup() {
+    const m = S2.m, q = m.name.trim().replace(/["\\]/g, '').split(/\s+/).filter(w => !/^\d|^(mg|mcg|iu|ml|tablets?|tabs?|capsules?|caps?|drops?|syrup|cream)$/i.test(w)).slice(0, 3).join(' ');
+    if (!q) return;
+    m.fda = { status: 'loading', q: m.name.trim() }; refresh();
+    try {
+      let x = null;
+      try { x = JSON.parse(localStorage.getItem('ls-fda-' + q.toLowerCase()) || 'null'); } catch (_) { }
+      if (!x || Date.now() - (x.t || 0) > 30 * 86400000) {
+        const term = encodeURIComponent('"' + q + '"');
+        const r = await fetch(`https://api.fda.gov/drug/label.json?search=openfda.brand_name:${term}+openfda.generic_name:${term}+openfda.substance_name:${term}&limit=5`);
+        if (r.status === 404) x = { none: true, t: Date.now() };
+        else if (!r.ok) throw new Error('error ' + r.status);
+        else {
+          const j = await r.json(), res = (j.results || []).sort((a, b) => (b.indications_and_usage ? 1 : 0) - (a.indications_and_usage ? 1 : 0))[0];
+          const o = res.openfda || {}, txt = k => (res[k] || []).join(' ');
+          const dosing = txt('dosage_and_administration') || txt('directions');
+          const all = [dosing, txt('information_for_patients'), txt('patient_medication_information'), txt('drug_interactions'), txt('warnings_and_cautions'), txt('precautions')].join(' ');
+          const foodSent = ['empty stomach', 'without food', 'with food', 'with meals', 'with a meal', 'after meals', 'before meals', 'before breakfast'].map(w => sentenceWith(dosing + ' ' + txt('information_for_patients'), w)).find(Boolean) || '';
+          x = { t: Date.now(), brand: (o.brand_name || [])[0] || '', generic: (o.generic_name || [])[0] || '', use: clean(txt('indications_and_usage') || txt('purpose'), 300), how: clean(dosing, 320), food: foodSent, label: all.slice(0, 60000) };
+        }
+        try { const keep = Object.assign({}, x); delete keep.label; localStorage.setItem('ls-fda-' + q.toLowerCase(), JSON.stringify(keep)); } catch (_) { }
+      }
+      if (S2.m !== m) return;
+      if (x.none) { m.fda = { status: 'none', q: m.name.trim() }; return refresh(); }
+      // which of her other items does the label mention?
+      const hits = [];
+      if (x.label) for (const it of existingItems(m.g)) {
+        const words = [].concat(...it.tags.map(t => FDA_TAGWORDS[t] || []), it.generic ? [it.generic.toLowerCase()] : [], [it.name.split(/\s+/)[0]].filter(w => w.length >= 4));
+        for (const w of words) { const sent = sentenceWith(x.label, w); if (sent) { hits.push({ name: it.name, text: sent }); break; } }
+      }
+      m.fda = Object.assign({ status: 'ok', q: m.name.trim(), hits }, x); delete m.fda.label;
+      m.generic = x.generic || '';
+      const before = m.key; applyLib();
+      if (!before && m.key) { m.touched = false; applyLib(); }
+      else if (!m.key && !m.touched && x.food) {
+        // no built-in rules: use what the label says about food
+        const f = /empty stomach|without food|before meals|before breakfast/i.test(x.food) ? 'before' : /after meals/i.test(x.food) ? 'after' : /with (food|meals|a meal)/i.test(x.food) ? 'with' : null;
+        if (f) { m.food = f; if (!m.meals.length) m.meals = ['breakfast']; }
+      }
+      refresh();
+    } catch (e) {
+      if (S2.m === m) { m.fda = { status: 'error', q: m.name.trim(), msg: navigator.onLine === false ? 'no connection' : errMsg(e) }; refresh(); }
+    }
   }
   async function save() {
     const m = S2.m, doses = build();

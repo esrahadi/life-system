@@ -1,6 +1,7 @@
 /* Sched — recurrence rules for reminders. Shared by the app and the server (keep both copies identical).
    rule = { kind: 'none'|'minutes'|'hours'|'days'|'weekly'|'monthly', every: n, at: 'HH:MM',
-            days: [0..6] (0 = Sunday), ws: 'HH:MM', we: 'HH:MM' (active hours), dom: 1..31, tz: 'Asia/Bahrain' } */
+            days: [0..6] (0 = Sunday), ws: 'HH:MM', we: 'HH:MM' (active hours), dom: 1..31, tz: 'Asia/Bahrain',
+            cycle: { on: 10, off: 5, start: 'YYYY-MM-DD' } (with kind 'days': take for `on` days, pause `off` days, repeat) } */
 const Sched = (() => {
   const MIN = 60000, HOUR = 3600000, DAY = 86400000;
   const WD = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
@@ -33,6 +34,18 @@ const Sched = (() => {
     return isNaN(h) ? null : h * 60 + (m || 0);
   };
   const isInterval = r => r.kind === 'minutes' || r.kind === 'hours';
+  // on/off cycles: which day of the cycle a local date is (null before it starts)
+  const dayNum = (y, m, d) => Math.round(Date.UTC(y, m - 1, d) / DAY);
+  function cyclePos(r, y, m, d) {
+    const c = r.cycle; if (!c || !c.start) return null;
+    const [sy, sm, sd] = String(c.start).split('-').map(Number);
+    const diff = dayNum(y, m, d) - dayNum(sy, sm, sd);
+    if (diff < 0) return null;
+    const on = Math.max(1, c.on | 0), off = Math.max(0, c.off | 0);
+    const pos = diff % (on + off);
+    return { pos, on, off, taking: pos < on };
+  }
+  const cycleDay = (r, t) => { if (!r.cycle) return true; const p = parts(t, r.tz || 'UTC'), c = cyclePos(r, p.y, p.m, p.d); return !!(c && c.taking); };
   function allowed(t, r) {
     const tz = r.tz || 'UTC';
     const p = parts(t, tz);
@@ -79,10 +92,10 @@ const Sched = (() => {
     const [ah, am] = atParts(r, prev);
     const p = parts(prev, tz);
     if (kind === 'days') {
-      const every = Math.max(1, r.every | 0 || 1);
+      const every = r.cycle ? 1 : Math.max(1, r.every | 0 || 1);
       for (let k = 1; k < 4000; k++) {
         const c = zoned(p.y, p.m, p.d + k * every, ah, am, tz);
-        if (c > now && c > prev) return c;
+        if (c > now && c > prev && cycleDay(r, c)) return c;
       }
       return null;
     }
@@ -128,7 +141,7 @@ const Sched = (() => {
     const today = zoned(p.y, p.m, p.d, ah, am, tz);
     if (today > now && (!start || today >= start)) {
       const wd = parts(today, tz).wd;
-      if (r.kind === 'days') return today;
+      if (r.kind === 'days' && cycleDay(r, today)) return today;
       if (r.kind === 'weekly' && (!(r.days && r.days.length) || r.days.includes(wd))) return today;
       if (r.kind === 'monthly' && (!r.dom || r.dom === p.d)) return today;
     }
@@ -157,11 +170,12 @@ const Sched = (() => {
     const dd = daysText(r.days);
     if (r.kind === 'minutes') return (n === 1 ? 'Every minute' : 'Every ' + n + ' min') + win + (dd ? ' · ' + dd : '');
     if (r.kind === 'hours') return (n === 1 ? 'Every hour' : 'Every ' + n + ' hours') + win + (dd ? ' · ' + dd : '');
+    if (r.kind === 'days' && r.cycle) return (r.cycle.on | 0) + ' days on, ' + (r.cycle.off | 0) + ' days off at ' + t12(r.at);
     if (r.kind === 'days') return (n === 1 ? 'Daily' : 'Every ' + n + ' days') + ' at ' + t12(r.at);
     if (r.kind === 'weekly') return (dd ? 'Every ' + dd : 'Weekly') + ' at ' + t12(r.at);
     if (r.kind === 'monthly') return 'Monthly on the ' + ordinal(r.dom || 1) + ' at ' + t12(r.at);
     return '';
   }
-  return { parts, zoned, next, first, allowed, describe, t12, hm, MIN, HOUR, DAY };
+  return { parts, zoned, next, first, allowed, describe, t12, hm, cyclePos, MIN, HOUR, DAY };
 })();
 if (typeof module !== 'undefined') module.exports = Sched;

@@ -1,9 +1,9 @@
 // Routine Reminder service worker: keeps the app available offline and shows reminder pop-ups.
-const V = '2.1.1';
+const V = '2.2.0';
 const VERSION = 'ls-v' + V;
 // files the page asks for with ?v=… are cached under the same address, so a new version never mixes with an old one
 const SHELL = ['./', 'index.html', 'config.js', 'manifest.webmanifest?v=' + V,
-  'supabase.js?v=' + V, 'sched.js?v=' + V, 'app-core.js?v=' + V, 'app-meds.js?v=' + V, 'app-care.js?v=' + V, 'app-main.js?v=' + V,
+  'supabase.js?v=' + V, 'sched.js?v=' + V, 'app-core.js?v=' + V, 'app-medlib.js?v=' + V, 'app-meds.js?v=' + V, 'app-care.js?v=' + V, 'app-main.js?v=' + V,
   'icon-192.png?v=' + V, 'icon-512.png?v=' + V, 'apple-touch-icon.png?v=' + V, 'badge-72.png',
   'inter-latin-400-normal.woff2', 'inter-latin-500-normal.woff2', 'inter-latin-600-normal.woff2', 'inter-latin-700-normal.woff2'];
 // cache: 'reload' skips the browser's own short-term cache, so an update always stores the new files
