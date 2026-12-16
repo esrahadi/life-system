@@ -1,6 +1,6 @@
-/* Life System — core: data, sync, reminders, notifications, quick-add parser */
+/* Life System — reminders: core (auth, reminders store, notifications, quick-add parser) */
 'use strict';
-const VERSION = '1.0.0';
+const VERSION = '2.0.0';
 const CFG = window.LIFE_CONFIG || {};
 const TZ = (Intl.DateTimeFormat().resolvedOptions().timeZone) || 'Asia/Bahrain';
 const $ = (s, el) => (el || document).querySelector(s);
@@ -11,10 +11,8 @@ const dkey = d => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.ge
 const todayKey = () => dkey(new Date());
 const keyDate = k => { const [y, m, d] = k.split('-').map(Number); return new Date(y, m - 1, d); };
 const addDays = (k, n) => { const d = keyDate(k); d.setDate(d.getDate() + n); return dkey(d); };
-const dayDiff = (a, b) => Math.round((keyDate(b) - keyDate(a)) / 86400000);
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
-const clone = o => o === undefined ? undefined : JSON.parse(JSON.stringify(o));
-const isObj = v => v && typeof v === 'object' && !Array.isArray(v);
+const iso = t => new Date(t).toISOString();
 const DN = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const MN = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 function t12(d) { const h = d.getHours(), m = d.getMinutes(); return (h % 12 || 12) + ':' + pad(m) + ' ' + (h < 12 ? 'AM' : 'PM'); }
@@ -27,261 +25,149 @@ function niceDay(k) {
   const d = keyDate(k);
   return DN[d.getDay()] + ' ' + d.getDate() + ' ' + MN[d.getMonth()];
 }
-function whenText(ms) {
-  if (ms == null) return '—';
-  const d = new Date(ms), now = Date.now(), diff = ms - now;
-  const k = dkey(d);
+function whenText(ms, short) {
+  if (ms == null) return '';
+  const d = new Date(ms), diff = ms - Date.now(), k = dkey(d);
   let rel = '';
   if (diff > 0 && diff < 3600000) rel = 'in ' + Math.max(1, Math.round(diff / 60000)) + ' min · ';
-  else if (diff < 0 && diff > -3600000) rel = Math.round(-diff / 60000) + ' min ago · ';
-  return rel + niceDay(k) + ' ' + t12(d);
+  if (short && k === todayKey()) return rel + t12(d);
+  return rel + (k === todayKey() ? (d.getHours() >= 18 ? 'Tonight' : 'Today') : niceDay(k)) + ' ' + t12(d);
 }
 
-/* ---------- the daily checklist (same 24 habits as the workbook) ---------- */
-const HABITS = [
-  ['Morning', [['wake', 'Woke up on time'], ['water1', 'Water first thing (500 ml)'], ['prayAM', 'Prayer & time with God'], ['skinAM', 'AM skincare'],
-    ['medAM', 'Medication — morning (if scheduled)'], ['breakfast', 'Protein breakfast, sitting down'], ['noSocialAM', 'No social media before work']]],
-  ['During the day', [['vegLunch', 'Veg first at lunch'], ['noSoda', 'No soda'], ['noJunk', 'No unplanned sweets / junk'], ['waterGoal', 'Water target reached'],
-    ['medDay', 'Medication — daytime (if scheduled)'], ['focus', 'Focused work (no social at work)'], ['walk', '10-min walk after a meal'], ['socialWin', 'Social media only in my windows']]],
-  ['Evening', [['gym', 'Gym session or planned recovery'], ['trading', 'Trading rules followed (or no trade)'], ['dinner', 'Healthy dinner, finished on time'],
-    ['prayPM', 'Prayer & reflection'], ['skinPM', 'PM skincare'], ['medPM', 'Medication — evening (if scheduled)'], ['prep', 'Prepared for tomorrow'],
-    ['phoneDown', 'Phone out of bedroom / down on time'], ['lightsOut', 'Lights out on time']]]
+/* ---------- preferences (per device) ---------- */
+const THEMES = [
+  ['rose', 'Rose', '#D9467C', '#FFF4F6'], ['lavender', 'Lavender', '#7B57E0', '#F6F3FF'], ['ocean', 'Ocean', '#1C86C8', '#F0F7FC'],
+  ['sage', 'Sage', '#4F8A55', '#F3F6F0'], ['midnight', 'Midnight', '#8FA8FF', '#0D1322'], ['gold', 'Black & Gold', '#D4AF37', '#0C0C0C']
 ];
-const HABIT_LIST = HABITS.flatMap(([, h]) => h);
-const HABIT_NAME = Object.fromEntries(HABIT_LIST);
-const PASS = [0.6, 0.7, 0.8, 0.8];
-
-const DEF_DEEDS = {
-  g: ['Gave charity', 'Prayed on time', 'Read scripture', 'Remembered God', 'Helped someone', 'Kind words', 'Called / visited family',
-    'Forgave someone', 'Kept a promise', 'Controlled my anger', 'Shared food', 'Thanked someone'],
-  b: ['Gossiped / backbiting', 'Lied', 'Lost my temper', 'Bad language', 'Complained', 'Envy / jealousy', 'Broke a promise',
-    'Judged or mocked someone', 'Rude to family', 'Wasted time scrolling', 'Missed a prayer', 'Showed off']
-};
-const AMENDS = {
-  'Gossiped / backbiting': 'Say something good about them, and ask forgiveness.',
-  'Lied': 'Correct it with the truth as soon as you can.',
-  'Lost my temper': 'Apologise. Next time: pause, breathe, leave the room.',
-  'Bad language': 'Replace it with silence or a kind word next time.',
-  'Complained': 'Name three things you are grateful for right now.',
-  'Envy / jealousy': 'Pray for good for that person.',
-  'Broke a promise': 'Make it right, and only promise what you will do.',
-  'Judged or mocked someone': 'Apologise, or do something kind for them.',
-  'Rude to family': 'Apologise and do something kind for them today.',
-  'Wasted time scrolling': 'Phone in another room for the next hour.',
-  'Missed a prayer': 'Make it up and set a reminder for the next one.',
-  'Showed off': 'Do one good deed today that nobody knows about.'
-};
-
-/* ---------- settings ---------- */
-const DEF_PROFILE = { age: '', height: '', weight: '', target: '', activity: '1.375', wake: '06:00', bed: '22:00', workdays: [0, 1, 2, 3, 4],
-  tradeWin: '5:30–7:00 PM, Mon–Fri', maxLoss: '', maxTrades: '', currency: 'BHD' };
-const ACTIVITY = [['1.375', 'Desk job + gym 3–4x/week'], ['1.465', 'Desk job + gym 4–5x/week + daily walks'], ['1.55', 'On my feet a lot + gym 4–5x/week']];
-function settings() {
-  const s = Cloud.get('life/settings') || {};
-  const p = Object.assign({}, DEF_PROFILE, s.p || {});
-  if (!Array.isArray(p.workdays)) p.workdays = DEF_PROFILE.workdays;
-  const deeds = s.deeds || {};
+const DEFAULT_THEME = 'midnight';
+const Prefs = (() => {
+  let p = { theme: DEFAULT_THEME, ws: '07:00', we: '23:00', nag: 10, workdays: [0, 1, 2, 3, 4] };
+  try { Object.assign(p, JSON.parse(localStorage.getItem('ls-prefs') || '{}')); } catch (_) { }
   return {
-    p, hide: s.hide || {}, ch: s.ch || '',
-    deeds: { g: Array.isArray(deeds.g) ? deeds.g : DEF_DEEDS.g, b: Array.isArray(deeds.b) ? deeds.b : DEF_DEEDS.b }
+    get: () => p,
+    set(patch) { Object.assign(p, patch); try { localStorage.setItem('ls-prefs', JSON.stringify(p)); } catch (_) { } }
   };
+})();
+function applyTheme(id) {
+  const t = THEMES.find(x => x[0] === id) || THEMES[0];
+  document.documentElement.dataset.theme = t[0];
+  const m = document.querySelector('meta[name=theme-color]'); if (m) m.setAttribute('content', t[3]);
 }
-function calc(p) {
-  const a = +p.age, h = +p.height, w = +p.weight, t = +p.target, m = +p.activity || 1.375;
-  const out = { ready: a > 0 && h > 0 && w > 0 };
-  out.waterL = w > 0 ? Math.round(w * 0.033 * 10) / 10 : 2.5;
-  if (!out.ready) return out;
-  out.bmi = w / ((h / 100) ** 2);
-  out.bmr = 10 * w + 6.25 * h - 5 * a - 161;
-  out.tdee = out.bmr * m;
-  out.gentle = Math.max(1200, Math.round(out.tdee * 0.85 / 50) * 50);
-  out.target = Math.max(1200, Math.round(out.tdee * 0.8 / 50) * 50);
-  const ref = out.bmi >= 30 && t > 0 ? t : w;
-  out.protein = Math.round(ref * 1.6 / 5) * 5;
-  out.proteinHi = Math.round(ref * 2.2 / 5) * 5;
-  out.perMeal = Math.round(out.protein / 3 / 5) * 5;
-  out.rate = [(w * 0.005).toFixed(1), (w * 0.01).toFixed(1)];
-  out.weeks = t > 0 && t < w ? Math.ceil((w - t) / 0.5) : null;
-  return out;
-}
-const waterGlasses = () => Math.max(4, Math.round(calc(settings().p).waterL * 4));
+applyTheme(Prefs.get().theme);
 
-/* ---------- Cloud: offline-first sync of small JSON documents (life_docs table) ---------- */
-const Cloud = (() => {
-  let sb = null, uid = null, email = '', srv = new Map(), out = [], failed = [], fetched = false, lastSync = '', pulling = null, flushing = false, chan = null, live = false, vc = null, retryT = 0, emitT = 0, saveT = 0;
-  const listeners = new Set(), hooks = { status: null, fail: null };
-  const key = k => 'ls-' + uid + '-' + k;
-  const merge = (t, s) => { for (const k of Object.keys(s)) { const v = s[k]; if (isObj(v) && isObj(t[k])) merge(t[k], v); else t[k] = clone(v); } return t; };
-  const ts = s => Date.parse(String(s || '').replace(/(\.\d{3})\d+/, '$1')) || 0;
-  function load() {
-    srv = new Map(); out = []; failed = []; lastSync = '';
-    try { const s = JSON.parse(localStorage.getItem(key('srv')) || 'null'); if (s && s.d) { srv = new Map(Object.entries(s.d)); lastSync = s.t || ''; } } catch (_) { }
-    try { out = JSON.parse(localStorage.getItem(key('out')) || '[]') || []; } catch (_) { out = []; }
-    try { failed = JSON.parse(localStorage.getItem(key('fail')) || '[]') || []; } catch (_) { failed = []; }
+/* ---------- auth ---------- */
+let sb = null, USER = null;
+const Auth = {
+  init() { sb = window.supabase.createClient(CFG.url, CFG.key, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false, storageKey: 'ls-auth' } }); },
+  async session() {
+    const stored = () => { try { const s = JSON.parse(localStorage.getItem('ls-auth') || 'null'); const u = s && (s.user || (s.currentSession && s.currentSession.user)); return u && u.id ? u : null; } catch (_) { return null; } };
+    try { const { data } = await sb.auth.getSession(); if (data && data.session) return data.session.user; } catch (_) { }
+    return navigator.onLine === false ? stored() : null;
+  },
+  async signIn(e, p) { const r = await sb.auth.signInWithPassword({ email: e, password: p }); if (r.error) throw r.error; return r.data.user; },
+  async signOut() { try { await sb.auth.signOut(); } catch (_) { } try { localStorage.removeItem('ls-auth'); } catch (_) { } }
+};
+
+/* ---------- reminders store (life_reminders table) ---------- */
+const withoutNag = rule => { const r = Object.assign({}, rule || {}); delete r.nagAt; delete r.nagLeft; return r; };
+const isRepeat = r => !!(r.rule && r.rule.kind && r.rule.kind !== 'none');
+const isInterval = r => !!(r.rule && (r.rule.kind === 'minutes' || r.rule.kind === 'hours'));
+const Rem = (() => {
+  let list = [], pending = [], chan = null, loaded = false;
+  const listeners = new Set();
+  const key = s => 'ls-' + USER.id + '-' + s;
+  const emit = () => { for (const l of listeners) { try { l(); } catch (e) { console.error(e); } } };
+  const save = () => { try { localStorage.setItem(key('rem'), JSON.stringify(list)); localStorage.setItem(key('pend'), JSON.stringify(pending)); } catch (_) { } };
+  function restore() {
+    try { list = JSON.parse(localStorage.getItem(key('rem')) || '[]') || []; } catch (_) { list = []; }
+    try { pending = JSON.parse(localStorage.getItem(key('pend')) || '[]') || []; } catch (_) { pending = []; }
   }
-  function saveSrv() { clearTimeout(saveT); saveT = setTimeout(() => { try { localStorage.setItem(key('srv'), JSON.stringify({ t: lastSync, d: Object.fromEntries(srv) })); } catch (_) { } }, 400); }
-  function saveOut() { try { localStorage.setItem(key('out'), JSON.stringify(out)); localStorage.setItem(key('fail'), JSON.stringify(failed)); return true; } catch (_) { return false; } }
-  function apply(m, op) { if (op.k === 'set') m.set(op.p, clone(op.d)); else if (op.k === 'merge') m.set(op.p, merge(m.has(op.p) ? clone(m.get(op.p)) : {}, op.d)); else m.delete(op.p); }
-  function view() { if (vc) return vc; const m = new Map(srv); for (const op of out) apply(m, op); return (vc = m); }
-  function emit() { vc = null; clearTimeout(emitT); emitT = setTimeout(() => { for (const l of listeners) { try { l(); } catch (e) { console.error(e); } } hooks.status && hooks.status(); }, 0); }
-  function enqueue(k, p, d) {
-    if (!uid) return;
-    out.push({ k, p, d: clone(d), t: Date.now() });
-    if (!saveOut()) hooks.fail && hooks.fail({ message: 'This device is out of storage. Stay online until it syncs.' });
-    emit(); flush();
+  const netErr = e => navigator.onLine === false || /fetch|network|load failed|timed? ?out|offline/i.test(String(e && (e.message || e)));
+  const offline = () => new Error('No connection right now. Try again when you are online.');
+  async function load() {
+    const { data, error } = await sb.from('life_reminders').select('*').order('created_at', { ascending: true });
+    if (error) throw error;
+    list = data || []; loaded = true; save(); emit();
   }
-  const transient = r => { const s = r.status | 0; return s === 0 || s === 401 || s === 408 || s === 429 || s >= 500; };
+  function subscribe() {
+    try { if (chan) sb.removeChannel(chan); } catch (_) { }
+    chan = sb.channel('life-rem-' + USER.id).on('postgres_changes', { event: '*', schema: 'public', table: 'life_reminders', filter: 'user_id=eq.' + USER.id }, pl => {
+      if (pl.eventType === 'DELETE') { const id = pl.old && pl.old.id; list = list.filter(r => r.id !== id); }
+      else if (pl.new && pl.new.id) { const i = list.findIndex(r => r.id === pl.new.id); if (i >= 0) list[i] = pl.new; else list.push(pl.new); }
+      save(); emit();
+    }).subscribe(st => { if (st === 'SUBSCRIBED' && loaded) load().catch(() => { }); });
+  }
+  const toRow = r => ({ title: r.title, note: r.note || null, next_at: r.next ? iso(r.next) : null, rule: r.rule || { kind: 'none', tz: TZ }, enabled: true, done: false });
+  async function insert(row) {
+    const { data, error } = await sb.from('life_reminders').insert(row).select('*').single();
+    if (error) throw error;
+    if (!list.find(x => x.id === data.id)) list.push(data);
+    return data;
+  }
+  async function add(r) {
+    const row = toRow(r);
+    if (navigator.onLine === false) { pending.push({ tmp: 'tmp-' + uid(), row }); save(); emit(); return { queued: true }; }
+    try { const d = await insert(row); save(); emit(); return d; }
+    catch (e) { if (netErr(e)) { pending.push({ tmp: 'tmp-' + uid(), row }); save(); emit(); return { queued: true }; } throw e; }
+  }
+  let flushing = false;
   async function flush() {
-    if (flushing || !sb || !uid) return;
+    if (flushing || !pending.length || navigator.onLine === false) return;
     flushing = true;
     try {
-      while (out.length) {
-        const op = out[0]; let r;
-        try {
-          if (op.k === 'set') r = await sb.rpc('life_set_doc', { p_path: op.p, p_data: op.d });
-          else if (op.k === 'merge') r = await sb.rpc('life_merge_doc', { p_path: op.p, p_data: op.d });
-          else r = await sb.from('life_docs').delete().eq('user_id', uid).eq('path', op.p);
-        } catch (e) { r = { error: { message: String(e && e.message || e) }, status: 0 }; }
-        if (r.error) {
-          if (transient(r) && (op.n || 0) < 50) { op.n = (op.n || 0) + 1; saveOut(); clearTimeout(retryT); retryT = setTimeout(flush, Math.min(30000, 1500 * 2 ** Math.min(op.n, 4))); hooks.status && hooks.status(); break; }
-          out.shift(); failed.push(Object.assign({}, op, { err: String(r.error.message || 'error') })); saveOut(); emit(); hooks.fail && hooks.fail(r.error); continue;
-        }
-        apply(srv, op); out.shift(); saveOut(); saveSrv(); emit();
+      while (pending.length) {
+        try { await insert(pending[0].row); pending.shift(); save(); emit(); }
+        catch (e) { if (netErr(e)) break; pending.shift(); save(); emit(); }
       }
     } finally { flushing = false; }
   }
-  function pull(full) {
-    if (!sb || !uid) return Promise.resolve();
-    if (pulling) return pulling;
-    pulling = (async () => {
-      const since = full || !lastSync ? '' : new Date(ts(lastSync) - 120000).toISOString();
-      let q = sb.from('life_docs').select('path,data,updated_at');
-      if (since) q = q.gt('updated_at', since);
-      const r = await q.limit(20000);
-      if (r.error) throw r.error;
-      if (!since) srv = new Map();
-      for (const row of r.data || []) { srv.set(row.path, row.data); if (ts(row.updated_at) > ts(lastSync)) lastSync = row.updated_at; }
-      fetched = true; saveSrv(); emit();
-    })().finally(() => { pulling = null; });
-    return pulling;
-  }
-  function subscribe() {
-    try { if (chan) sb.removeChannel(chan); } catch (_) { }
-    chan = sb.channel('life-docs-' + uid).on('postgres_changes', { event: '*', schema: 'public', table: 'life_docs', filter: 'user_id=eq.' + uid }, pl => {
-      if (pl.eventType === 'DELETE') { const p = pl.old && pl.old.path; if (p) { srv.delete(p); saveSrv(); emit(); } else pull(true).catch(() => { }); return; }
-      const n = pl.new;
-      if (n && n.path && n.data != null) { srv.set(n.path, n.data); if (ts(n.updated_at) > ts(lastSync)) lastSync = n.updated_at; saveSrv(); emit(); }
-      else pull(false).catch(() => { });
-    }).subscribe(s => { const was = live; live = s === 'SUBSCRIBED'; if (live && !was && fetched) pull(false).catch(() => { }); hooks.status && hooks.status(); });
-  }
-  function storedUser() { try { const s = JSON.parse(localStorage.getItem('ls-auth') || 'null'); const u = s && (s.user || (s.currentSession && s.currentSession.user)); return u && u.id ? u : null; } catch (_) { return null; } }
-  return {
-    hooks, on: f => { listeners.add(f); return () => listeners.delete(f); },
-    client: () => sb, uid: () => uid,
-    get: p => clone(view().get(p)),
-    keys: prefix => [...view().keys()].filter(k => k.startsWith(prefix)).sort(),
-    all: () => Object.fromEntries(view()),
-    set: (p, d) => enqueue('set', p, d),
-    merge: (p, d) => enqueue('merge', p, d),
-    del: p => enqueue('del', p),
-    init(url, k) { sb = window.supabase.createClient(url, k, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false, storageKey: 'ls-auth' } }); },
-    async session() {
-      try { const { data, error } = await sb.auth.getSession(); if (data && data.session) return data.session.user; if (error && storedUser()) return storedUser(); }
-      catch (_) { if (storedUser()) return storedUser(); }
-      return null;
-    },
-    start(user) { uid = user.id; email = user.email || ''; load(); vc = null; fetched = false; subscribe(); pull(true).then(flush).catch(e => hooks.fail && hooks.fail(e, 'pull')); flush(); },
-    async signIn(e, p) { const r = await sb.auth.signInWithPassword({ email: e, password: p }); if (r.error) throw r.error; return r.data.user; },
-    async signOut() { try { if (chan) sb.removeChannel(chan); } catch (_) { } try { await sb.auth.signOut(); } catch (_) { } try { localStorage.removeItem('ls-auth'); } catch (_) { } },
-    refresh() { if (!uid) return; flush(); pull(false).catch(() => { }); },
-    syncNow() { if (!uid) return Promise.resolve(); flush(); return pull(true); },
-    retryFailed() { out.push(...failed.map(f => { const o = Object.assign({}, f); delete o.err; delete o.n; return o; })); failed = []; saveOut(); emit(); flush(); },
-    info: () => ({ pending: out.length, stuck: out.length > 0 && (out[0].n || 0) > 0, failed: failed.length, fetched, live, online: navigator.onLine !== false, email, lastSync, uid })
-  };
-})();
-
-/* ---------- day documents ---------- */
-const dayPath = k => 'life/day/' + k;
-const deedPath = k => 'life/deeds/' + k;
-const day = k => Cloud.get(dayPath(k)) || {};
-function dayScore(k, s) {
-  s = s || settings();
-  const d = day(k), h = d.h || {};
-  let done = 0, total = 0;
-  for (const [id] of HABIT_LIST) {
-    if (s.hide[id] || h[id] === '-') continue;
-    total++;
-    if (h[id] === 1) done++;
-  }
-  return { done, total, pct: total ? done / total : 0, any: Object.values(h).some(v => v === 1 || v === '-') };
-}
-function deedsOf(k) {
-  const e = (Cloud.get(deedPath(k)) || {}).e || {};
-  return Object.entries(e).filter(([, v]) => v && v.l).map(([id, v]) => Object.assign({ id }, v)).sort((a, b) => a.t - b.t);
-}
-
-/* ---------- reminders (life_reminders table; needs a connection) ---------- */
-const Rem = (() => {
-  let list = [], chan = null, loaded = false;
-  const listeners = new Set();
-  const cacheKey = () => 'ls-' + Cloud.uid() + '-rem';
-  const emit = () => { for (const l of listeners) { try { l(); } catch (e) { console.error(e); } } };
-  function cache() { try { localStorage.setItem(cacheKey(), JSON.stringify(list)); } catch (_) { } }
-  function restore() { try { list = JSON.parse(localStorage.getItem(cacheKey()) || '[]') || []; } catch (_) { list = []; } }
-  async function load() {
-    const sb = Cloud.client();
-    const { data, error } = await sb.from('life_reminders').select('*').order('created_at', { ascending: true });
-    if (error) throw error;
-    list = data || []; loaded = true; cache(); emit();
-  }
-  function subscribe() {
-    const sb = Cloud.client();
-    try { if (chan) sb.removeChannel(chan); } catch (_) { }
-    chan = sb.channel('life-rem-' + Cloud.uid()).on('postgres_changes', { event: '*', schema: 'public', table: 'life_reminders', filter: 'user_id=eq.' + Cloud.uid() }, pl => {
-      if (pl.eventType === 'DELETE') { const id = pl.old && pl.old.id; list = list.filter(r => r.id !== id); }
-      else if (pl.new && pl.new.id) { const i = list.findIndex(r => r.id === pl.new.id); if (i >= 0) list[i] = pl.new; else list.push(pl.new); }
-      cache(); emit();
-    }).subscribe(st => { if (st === 'SUBSCRIBED' && loaded) load().catch(() => { }); });
-  }
-  const offlineErr = () => new Error('You are offline. Reminders need a connection to be saved.');
-  async function add(r) {
-    if (navigator.onLine === false) throw offlineErr();
-    const row = { title: r.title, note: r.note || null, next_at: new Date(r.next).toISOString(), rule: r.rule || { kind: 'none', tz: TZ }, enabled: true, done: false };
-    const { data, error } = await Cloud.client().from('life_reminders').insert(row).select('*').single();
-    if (error) throw error;
-    if (!list.find(x => x.id === data.id)) list.push(data);
-    cache(); emit(); return data;
-  }
   async function update(id, patch) {
-    if (navigator.onLine === false) throw offlineErr();
-    patch = Object.assign({ updated_at: new Date().toISOString() }, patch);
-    const { data, error } = await Cloud.client().from('life_reminders').update(patch).eq('id', id).select('*').single();
+    if (String(id).startsWith('tmp-')) {
+      const p = pending.find(x => x.tmp === id); if (p) Object.assign(p.row, patch); save(); emit(); return;
+    }
+    if (navigator.onLine === false) throw offline();
+    patch = Object.assign({ updated_at: iso(Date.now()) }, patch);
+    const { data, error } = await sb.from('life_reminders').update(patch).eq('id', id).select('*').single();
     if (error) throw error;
     const i = list.findIndex(r => r.id === id); if (i >= 0) list[i] = data;
-    cache(); emit(); return data;
+    save(); emit(); return data;
   }
   async function remove(id) {
-    if (navigator.onLine === false) throw offlineErr();
-    const { error } = await Cloud.client().from('life_reminders').delete().eq('id', id);
+    if (String(id).startsWith('tmp-')) { pending = pending.filter(x => x.tmp !== id); save(); emit(); return; }
+    if (navigator.onLine === false) throw offline();
+    const { error } = await sb.from('life_reminders').delete().eq('id', id);
     if (error) throw error;
-    list = list.filter(r => r.id !== id); cache(); emit();
+    list = list.filter(r => r.id !== id); save(); emit();
   }
+  const find = id => all().find(r => r.id === id);
+  function all() { return list.concat(pending.map(p => Object.assign({ id: p.tmp, _pending: true, created_at: iso(Date.now()) }, p.row))); }
+  async function done(id) {
+    const r = find(id); if (!r) return;
+    if (!isRepeat(r)) return update(id, { done: true, enabled: false, rule: withoutNag(r.rule) });
+    const rule = Object.assign(withoutNag(r.rule), { lastDone: iso(Date.now()) });
+    const patch = { rule };
+    const next = r.next_at ? Date.parse(r.next_at) : null;
+    // ticked before its time today → skip today's alert
+    if (next && next > Date.now() && dkey(new Date(next)) === todayKey() && !isInterval(r)) patch.next_at = iso(Sched.next(r.rule, next, Date.now()));
+    return update(id, patch);
+  }
+  async function undone(id) { const r = find(id); if (!r) return; if (!isRepeat(r)) return update(id, { done: false }); return update(id, { rule: Object.assign({}, r.rule, { lastDone: null }) }); }
   async function snooze(id, minutes) {
-    const r = list.find(x => x.id === id);
+    const r = find(id); if (!r) return;
     const at = Date.now() + minutes * 60000;
-    if (!r) return;
-    if (!r.rule || r.rule.kind === 'none') return update(id, { next_at: new Date(at).toISOString(), enabled: true, done: false });
-    return add({ title: r.title, note: 'Snoozed', next: at, rule: { kind: 'none', tz: TZ } });
+    if (!isRepeat(r)) return update(id, { next_at: iso(at), enabled: true, done: false, rule: withoutNag(r.rule) });
+    await update(id, { rule: Object.assign(withoutNag(r.rule), { lastDone: iso(Date.now()) }) });
+    return add({ title: r.title, note: r.note, next: at, rule: { kind: 'none', tz: TZ, nag: r.rule.nag || 0, nagMax: r.rule.nagMax || 0 } });
   }
   return {
     on: f => { listeners.add(f); return () => listeners.delete(f); },
-    list: () => list.slice(), loaded: () => loaded,
-    start() { restore(); emit(); subscribe(); return load().catch(e => { console.warn(e); }); },
-    load, add, update, remove, snooze
+    all, find, loaded: () => loaded, pendingCount: () => pending.length,
+    start() { restore(); emit(); subscribe(); flush(); return load().catch(e => console.warn(e)); },
+    load, add, update, remove, done, undone, snooze, flush
   };
 })();
 
-/* ---------- push notifications ---------- */
+/* ---------- notifications ---------- */
 const Push = (() => {
   const ua = navigator.userAgent || '';
   const isIOS = /iPhone|iPad|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
@@ -297,7 +183,7 @@ const Push = (() => {
   const b64ToBytes = s => { s = s.replace(/-/g, '+').replace(/_/g, '/'); while (s.length % 4) s += '='; const b = atob(s); return Uint8Array.from(b, c => c.charCodeAt(0)); };
   const bytesToB64 = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
   async function call(action) {
-    const { data, error } = await Cloud.client().functions.invoke(CFG.fn || 'life-remind', { body: { action } });
+    const { data, error } = await sb.functions.invoke(CFG.fn || 'life-remind', { body: { action } });
     if (error) {
       let msg = error.message || String(error);
       try { const j = await error.context.json(); if (j && j.error) msg = j.error; } catch (_) { }
@@ -310,8 +196,7 @@ const Push = (() => {
   async function reg() { return Promise.race([navigator.serviceWorker.ready, new Promise((_, rej) => setTimeout(() => rej(new Error('The app is still installing. Close it and open it again.')), 6000))]); }
   async function save(sub) {
     const j = sub.toJSON();
-    const row = { endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth, device: device() };
-    const { error } = await Cloud.client().from('life_push_subs').upsert(row, { onConflict: 'endpoint' });
+    const { error } = await sb.from('life_push_subs').upsert({ endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth, device: device() }, { onConflict: 'endpoint' });
     if (error) throw error;
     try { localStorage.setItem('ls-push-endpoint', j.endpoint); } catch (_) { }
   }
@@ -322,28 +207,21 @@ const Push = (() => {
     if (sub && sub.options && sub.options.applicationServerKey && bytesToB64(sub.options.applicationServerKey) !== key) { await sub.unsubscribe(); sub = null; }
     if (!sub) sub = await r.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToBytes(key) });
     await save(sub);
-    return sub;
   }
   async function enable() {
-    if (!supported()) throw new Error(isIOS && !standalone() ? 'On iPhone, add the app to your Home Screen first (see below).' : 'This browser does not support notifications.');
+    if (!supported()) throw new Error(isIOS && !standalone() ? 'On iPhone, add the app to your Home Screen first.' : 'This browser can’t show notifications.');
     const perm = await Notification.requestPermission();
-    if (perm !== 'granted') throw new Error(perm === 'denied' ? 'Notifications are blocked for this app. Allow them in your settings, then try again.' : 'Permission was not given.');
+    if (perm !== 'granted') throw new Error(perm === 'denied' ? 'Notifications are blocked. Allow them in your settings, then try again.' : 'Permission was not given.');
     await subscribe();
   }
-  async function refresh() { // keep this device's subscription registered
-    try { if (supported() && Notification.permission === 'granted') await subscribe(); } catch (e) { console.warn('push refresh', e); }
-  }
-  async function disable() {
-    const r = await reg(); const sub = await r.pushManager.getSubscription();
-    if (sub) { await Cloud.client().from('life_push_subs').delete().eq('endpoint', sub.endpoint); await sub.unsubscribe(); }
-  }
+  async function refresh() { try { if (supported() && Notification.permission === 'granted') await subscribe(); } catch (e) { console.warn('push refresh', e); } }
   async function state() {
     if (!supported()) return isIOS && !standalone() ? 'ios-install' : 'unsupported';
     if (Notification.permission === 'denied') return 'denied';
     if (Notification.permission !== 'granted') return 'off';
     try { const sub = await (await reg()).pushManager.getSubscription(); return sub ? 'on' : 'off'; } catch (_) { return 'off'; }
   }
-  return { enable, disable, refresh, state, test: () => call('test'), status: () => call('status'), device, isIOS, standalone, supported };
+  return { enable, refresh, state, test: () => call('test'), status: () => call('status'), device, isIOS };
 })();
 
 /* ---------- quick-add parser: "call mom tomorrow 5pm", "water every 2 hours 9am-9pm" ---------- */

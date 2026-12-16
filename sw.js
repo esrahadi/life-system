@@ -1,8 +1,7 @@
-// Life System service worker: keeps the app available offline and shows reminder notifications.
-// Your data is never cached here; it lives in the app's storage and your cloud database.
-const VERSION = 'ls-v1.0.0';
-const SHELL = ['./', 'index.html', 'config.js', 'manifest.webmanifest', 'supabase.js', 'sched.js', 'content.js',
-  'app-core.js', 'app-views.js', 'app-main.js', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png', 'badge-72.png',
+// Life System service worker: keeps the app available offline and shows reminder pop-ups.
+const VERSION = 'ls-v2.0.0';
+const SHELL = ['./', 'index.html', 'config.js', 'manifest.webmanifest', 'supabase.js', 'sched.js', 'app-core.js', 'app-main.js',
+  'icon-192.png', 'icon-512.png', 'apple-touch-icon.png', 'badge-72.png',
   'inter-latin-400-normal.woff2', 'inter-latin-500-normal.woff2', 'inter-latin-600-normal.woff2', 'inter-latin-700-normal.woff2'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(VERSION).then(c => c.addAll(SHELL))); });
 self.addEventListener('activate', e => {
@@ -16,9 +15,8 @@ self.addEventListener('fetch', e => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
-  const scope = new URL(self.registration.scope).pathname;
-  if (!url.pathname.startsWith(scope)) return;
-  const fresh = req.mode === 'navigate' || /\/(index\.html|config\.js)?$/.test(url.pathname) || url.pathname.endsWith('/config.js');
+  if (!url.pathname.startsWith(new URL(self.registration.scope).pathname)) return;
+  const fresh = req.mode === 'navigate' || url.pathname.endsWith('/') || url.pathname.endsWith('/index.html') || url.pathname.endsWith('/config.js');
   if (fresh) {
     e.respondWith(withTimeout(fetch(req), 4000).then(res => {
       if (res.ok) { const copy = res.clone(); caches.open(VERSION).then(c => c.put(req, copy)); }
@@ -32,33 +30,30 @@ self.addEventListener('fetch', e => {
   })));
 });
 
-// ---------- reminders ----------
+// ---------- reminder pop-ups ----------
 self.addEventListener('push', e => {
   let d = {};
   try { d = e.data ? e.data.json() : {}; } catch (_) { d = { title: 'Reminder', body: e.data ? e.data.text() : '' }; }
-  const opts = {
+  e.waitUntil(self.registration.showNotification(d.title || 'Reminder', {
     body: d.body || '',
     tag: d.tag || undefined,
     renotify: !!d.tag,
+    requireInteraction: !!d.id,
     icon: 'icon-192.png',
     badge: 'badge-72.png',
-    data: { url: d.url || './#reminders', id: d.id || null },
-    actions: d.id ? [{ action: 'snooze', title: 'Snooze 10 min' }] : []
-  };
-  e.waitUntil(self.registration.showNotification(d.title || 'Reminder', opts));
+    data: { id: d.id || null },
+    actions: d.id ? [{ action: 'done', title: 'Done ✓' }, { action: 'snooze', title: 'Snooze 10 min' }] : []
+  }));
 });
 self.addEventListener('notificationclick', e => {
   e.notification.close();
   const id = e.notification.data && e.notification.data.id;
-  const snooze = e.action === 'snooze' && id;
-  const target = new URL(snooze ? './?snooze=' + encodeURIComponent(id) + '#reminders' : './#reminders', self.registration.scope).href;
+  const action = id && (e.action === 'done' || e.action === 'snooze') ? e.action : 'open';
+  const scope = self.registration.scope;
+  const target = action === 'open' ? scope : scope + '?' + action + '=' + encodeURIComponent(id);
   e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(list => {
-    const scope = self.registration.scope;
     for (const c of list) {
-      if (c.url.startsWith(scope) && 'focus' in c) {
-        c.postMessage({ type: 'notif', action: snooze ? 'snooze' : 'open', id });
-        return c.focus();
-      }
+      if (c.url.startsWith(scope) && 'focus' in c) { c.postMessage({ type: 'notif', action, id }); return c.focus(); }
     }
     return self.clients.openWindow(target);
   }));

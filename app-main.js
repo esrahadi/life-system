@@ -1,9 +1,26 @@
-/* Life System — app shell, events, boot */
+/* Life System — reminders: screens and actions */
 'use strict';
-const S = { route: 'today', sub: '', day: todayKey(), qa: { text: '', when: null, rep: null, more: false, formInit: null }, calMonth: null, svc: null, lastToday: todayKey() };
-const NAV = [['today', 'Today'], ['reminders', 'Reminders'], ['deeds', 'Deeds'], ['progress', 'Progress'], ['guide', 'Guide'], ['me', 'Me']];
-const MOBILE_NAV = [['today', 'Today'], ['reminders', 'Remind'], ['deeds', 'Deeds'], ['progress', 'Progress'], ['more', 'More']];
-const TITLES = { today: 'Today', reminders: 'Reminders', deeds: 'Good & Bad Deeds', progress: 'Progress', guide: 'Guide', me: 'Me & Settings', more: 'More' };
+const S = { c: null, showDone: false, svc: null, push: null };
+const CHECK = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg>';
+const CLOSE = '<button class="icon-btn" data-sa="close" aria-label="Close" style="width:38px;height:38px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg></button>';
+const NIGHT = [
+  ['quran', '📖', 'Read Quran', '21:00', false, /quran|qur'an|quraan/i],
+  ['skin', '🧴', 'Night skincare', '21:30', false, /skin ?care/i],
+  ['meds', '💊', 'Take my medication', '21:45', true, /\bmed(s|icine|ication)?\b|pill|tablet/i]
+];
+function icon(title) {
+  const t = String(title || '');
+  for (const [, ic, , , , re] of NIGHT) if (re.test(t)) return ic;
+  if (/water|drink/i.test(t)) return '💧';
+  if (/pray|salah|salat|dhikr|god|allah/i.test(t)) return '🤲';
+  if (/gym|workout|walk|exercise/i.test(t)) return '🏋️';
+  if (/call|phone/i.test(t)) return '📞';
+  if (/pay|bill|bank|rent/i.test(t)) return '💳';
+  if (/buy|shop|grocer/i.test(t)) return '🛒';
+  if (/sleep|bed|lights/i.test(t)) return '🌙';
+  if (/trad|chart|stock/i.test(t)) return '📈';
+  return '🔔';
+}
 
 /* ---------- toast & sheet ---------- */
 let toastT = 0;
@@ -15,315 +32,444 @@ function toast(msg, actions, ms) {
   clearTimeout(toastT); toastT = setTimeout(() => el.classList.add('hidden'), ms || (actions && actions.length ? 6000 : 3000));
 }
 const errMsg = e => (e && (e.message || e.error_description)) || String(e);
-function openSheet(html) { $('#sheetBox').innerHTML = html; $('#sheet').classList.remove('hidden'); }
-function closeSheet() { $('#sheet').classList.add('hidden'); $('#sheetBox').innerHTML = ''; }
+function openSheet(html) { $('#sheetBox').innerHTML = html; $('#sheetBox').onclick = null; $('#sheetBox').oninput = null; $('#sheetBox').onchange = null; $('#sheet').classList.remove('hidden'); }
+function closeSheet() { $('#sheet').classList.add('hidden'); $('#sheetBox').innerHTML = ''; S.c = null; render(); }
 $('#sheet').addEventListener('click', e => { if (e.target.id === 'sheet') closeSheet(); });
 
-/* ---------- render ---------- */
-let renderQ = false, dirty = false;
-function editing() { const a = document.activeElement; return a && a.closest && a.closest('#view') && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && a.type !== 'checkbox'; }
-function scheduleRender() {
-  if (editing()) { dirty = true; return; }
-  if (renderQ) return; renderQ = true;
-  requestAnimationFrame(() => { renderQ = false; render(); });
+/* ---------- grouping ---------- */
+function groups() {
+  const now = Date.now(), tk = todayKey(), G = { now: [], today: [], later: [], notes: [], routines: [], done: [] };
+  for (const r of Rem.all()) {
+    const next = r.next_at ? Date.parse(r.next_at) : null;
+    if (!isRepeat(r)) {
+      if (r.done) G.done.push(r);
+      else if (!next) G.notes.push(r);
+      else if (!r.enabled || next <= now) G.now.push(r);
+      else if (dkey(new Date(next)) === tk) G.today.push(r);
+      else G.later.push(r);
+      continue;
+    }
+    G.routines.push(r);
+    if (r.enabled === false) continue;
+    const sent = r.last_sent_at ? Date.parse(r.last_sent_at) : 0, ld = r.rule.lastDone ? Date.parse(r.rule.lastDone) : 0;
+    const waiting = !!r.rule.nagAt || (!isInterval(r) && sent > ld && now - sent < 12 * 3600000);
+    if (waiting) G.now.push(r);
+    else if (!isInterval(r) && ld && dkey(new Date(ld)) === tk) G.today.push(Object.assign({}, r, { _doneToday: true }));
+    else if (next && dkey(new Date(next)) === tk) G.today.push(r);
+  }
+  const nx = r => r._doneToday ? Date.parse(r.rule.lastDone) : (r.next_at ? Date.parse(r.next_at) : 0);
+  G.now.sort((a, b) => (Date.parse(a.last_sent_at || a.next_at) || 0) - (Date.parse(b.last_sent_at || b.next_at) || 0));
+  G.today.sort((a, b) => nx(a) - nx(b));
+  G.later.sort((a, b) => nx(a) - nx(b));
+  G.notes.sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
+  const tod = r => r.rule.at || (r.next_at ? hmStr(new Date(r.next_at)) : '99:99');
+  G.routines.sort((a, b) => tod(a) < tod(b) ? -1 : 1);
+  G.done.sort((a, b) => Date.parse(b.updated_at || b.last_sent_at || 0) - Date.parse(a.updated_at || a.last_sent_at || 0));
+  return G;
 }
-document.addEventListener('focusout', () => setTimeout(() => { if (dirty && !editing()) { dirty = false; render(); } }, 50));
-function navHTML(items, cls) {
-  return items.map(([id, label]) => `<button class="${S.route === id || (id === 'more' && (S.route === 'guide' || S.route === 'me')) ? 'on' : ''}" data-a="go" data-to="${id}">${ICON[id] || ICON.more}<span>${label}</span></button>`).join('');
+
+/* ---------- main screen ---------- */
+function meta(r, ctx) {
+  const next = r.next_at ? Date.parse(r.next_at) : null, parts = [];
+  if (ctx === 'now') {
+    const t = isRepeat(r) ? (r.last_sent_at ? Date.parse(r.last_sent_at) : next) : next;
+    parts.push(`<span class="late">${t ? 'Due ' + whenText(t, true) : 'Due now'}</span>`);
+    if (r.rule && r.rule.nagAt) parts.push('reminding again every ' + (r.rule.nag || 10) + ' min');
+  } else if (r._doneToday) parts.push('Done today ✓ · next ' + whenText(next));
+  else if (ctx === 'routine') parts.push(r.enabled === false ? 'Off' : (Sched.describe(r.rule) + (next ? ' · next ' + whenText(next, true) : '')));
+  else if (next) parts.push(`<b>${esc(whenText(next, ctx === 'today'))}</b>`);
+  if (ctx !== 'routine' && ctx !== 'now' && isRepeat(r) && !r._doneToday) parts.push(esc(Sched.describe(r.rule).replace(/ at \d.*$/, '').replace(/^Daily$/, 'every day').replace(/^Every /, 'every ')));
+  if (ctx === 'routine' && r.rule.nag) parts.push('keeps reminding');
+  if (ctx === 'notes') parts.push('No time · tap to add one');
+  if (r.note) parts.push(esc(r.note));
+  if (r._pending) parts.push('⏳ saving when you’re online');
+  return parts.join(' · ');
+}
+function item(r, ctx) {
+  const done = r.done || r._doneToday;
+  if (ctx === 'routine') {
+    return `<div class="item"><div class="ico">${icon(r.title)}</div><div class="body" data-a="edit" data-id="${r.id}"><div class="t">${esc(r.title)}</div><div class="m">${meta(r, ctx)}</div></div>
+      <button class="switch ${r.enabled === false ? '' : 'on'}" data-a="toggle" data-id="${r.id}" aria-label="On or off"></button></div>`;
+  }
+  const right = ctx === 'now' ? `<button class="btn small" data-a="snooze" data-id="${r.id}" data-n="10">Snooze</button>` : '';
+  return `<div class="item ${done ? 'isdone' : ''} ${ctx === 'now' ? 'now' : ''}"><button class="tick" data-a="${done ? 'undone' : 'done'}" data-id="${r.id}" aria-label="Done">${CHECK}</button>
+    <div class="body" data-a="edit" data-id="${r.id}"><div class="t">${icon(r.title) !== '🔔' ? icon(r.title) + ' ' : ''}${esc(r.title)}</div><div class="m">${meta(r, ctx)}</div></div>${right}</div>`;
+}
+function section(title, list, ctx, extra) {
+  if (!list.length) return '';
+  return `<div class="sec ${ctx === 'now' ? 'now' : ''}">${title} <span class="n">${list.length}</span><span class="grow"></span>${extra || ''}</div><div class="card">${list.map(r => item(r, ctx)).join('')}</div>`;
+}
+function nightCard(G) {
+  if (Prefs.get().hideNight) return '';
+  const all = Rem.all();
+  const missing = NIGHT.filter(([, , , , , re]) => !all.some(r => re.test(r.title)));
+  if (!missing.length) return '';
+  return `<div class="sec">🌙 Your night routine<span class="grow"></span><button data-a="night-hide">Hide</button></div><div class="card pad">
+    <p class="sub" style="margin:0 0 6px">Every night at these times you'll get a reminder on your phone. Change a time, then tap Add.</p>
+    ${missing.map(([k, ic, t, tm, nag]) => `<div class="routine"><div class="ico" style="width:38px;height:38px;border-radius:12px;background:var(--soft);display:flex;align-items:center;justify-content:center">${ic}</div>
+      <div class="grow"><b>${t}</b>${nag ? '<div class="sub">Keeps reminding until you tap Done</div>' : ''}</div>
+      <input class="inp" type="time" id="night-${k}" value="${tm}"><button class="btn small primary" data-a="night-add" data-k="${k}">Add</button></div>`).join('')}
+    ${missing.length > 1 ? '<button class="btn" style="width:100%;margin-top:10px" data-a="night-all">Add all ' + missing.length + '</button>' : ''}</div>`;
 }
 function render() {
-  $('#side').innerHTML = `<div class="brand"><img src="icon-192.png" alt="">Life System</div>` + navHTML(NAV) + `<div class="kbd">Press <b>N</b> to add a reminder</div>`;
-  $('#nav').innerHTML = navHTML(MOBILE_NAV);
-  $('#title').textContent = TITLES[S.route] || 'Life System';
+  if ($('#app').classList.contains('hidden')) return;
+  const h = new Date().getHours();
+  $('#hello').textContent = h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
+  $('#today').textContent = new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
+  const G = groups();
+  const empty = !G.now.length && !G.today.length && !G.later.length && !G.notes.length && !G.routines.length;
   const y = window.scrollY;
+  $('#view').innerHTML = `<div id="pushBanner"></div>
+    <button class="capture" data-a="compose"><span class="plus">+</span>What do you need to remember?</button>
+    ${section('Now', G.now, 'now')}
+    ${G.today.length ? section('Today', G.today, 'today') : (empty ? '' : '<div class="sec">Today</div><div class="card"><div class="empty">Nothing else today.</div></div>')}
+    ${section('Coming up', G.later, 'later')}
+    ${section('Notes', G.notes, 'notes')}
+    ${nightCard(G)}
+    ${section('Every day & repeating', G.routines, 'routine')}
+    ${G.done.length ? `<div class="sec">Done <span class="n">${G.done.length}</span><span class="grow"></span><button data-a="showdone">${S.showDone ? 'Hide' : 'Show'}</button>${S.showDone ? '<button data-a="cleardone">Clear</button>' : ''}</div>${S.showDone ? `<div class="card">${G.done.slice(0, 30).map(r => item(r, 'done')).join('')}</div>` : ''}` : ''}
+    ${empty ? '<div class="empty">Tap the button above whenever something comes to mind.</div>' : ''}`;
+  window.scrollTo(0, y);
+  fillBanner();
+}
+async function fillBanner() {
+  const st = await Push.state();
+  S.push = st;
+  $('#gearDot').classList.toggle('hidden', st === 'on');
+  $('#gearDot').classList.toggle('off', st !== 'on');
+  const el = $('#pushBanner'); if (!el) return;
   let html = '';
-  try {
-    if (S.route === 'today') html = vToday();
-    else if (S.route === 'reminders') html = vReminders();
-    else if (S.route === 'deeds') html = vDeeds();
-    else if (S.route === 'progress') html = vProgress();
-    else if (S.route === 'guide') html = vGuide(S.sub);
-    else if (S.route === 'me') html = vMe();
-    else if (S.route === 'more') html = `<div class="card"><button class="gitem" style="width:100%;border:0;padding:0" data-a="go" data-to="me"><span>⚙️</span><div><b>Me & settings</b><div class="sub">Details, calories & protein, habits, deed buttons, devices, backup</div></div></button></div>` + vGuide('');
-  } catch (e) { console.error(e); html = `<div class="banner warn">Something went wrong showing this page: ${esc(errMsg(e))}</div>`; }
-  $('#view').innerHTML = html;
-  window.scrollTo(0, S.keepScroll ? y : 0); S.keepScroll = false;
-  if (S.route === 'reminders') { fillPushCard(); if (S.qa.more) updateQA(); }
-  if (S.route === 'me') fillDevices();
-  syncUI();
-}
-function syncUI() {
-  const i = Cloud.info(), el = $('#sync');
-  let cls = '', txt = 'Synced';
-  if (!i.online) { cls = 'off'; txt = i.pending ? 'Offline · ' + i.pending + ' waiting' : 'Offline'; }
-  else if (i.failed) { cls = 'err'; txt = 'Sync problem'; }
-  else if (i.pending) { cls = 'wait'; txt = 'Saving…'; }
-  else if (!i.fetched) { cls = 'wait'; txt = 'Loading…'; }
-  el.className = cls; el.querySelector('span').textContent = txt;
-}
-function go(to, opts) {
-  const [r, sub] = to.split('/');
-  if (location.hash !== '#' + to) { S.pendingFocus = opts && opts.focus; location.hash = to; }
-  else { S.route = r; S.sub = sub || ''; render(); }
-}
-function route() {
-  const h = decodeURIComponent(location.hash.slice(1)) || 'today';
-  const [r, sub] = h.split('/');
-  S.route = TITLES[r] ? r : 'today'; S.sub = sub || '';
-  render();
-  if (S.pendingFocus) { S.pendingFocus = false; setTimeout(() => { const q = $('#qa'); q && q.focus(); }, 60); }
-}
-window.addEventListener('hashchange', route);
-
-/* ---------- data helpers ---------- */
-function setPath(obj, path, val) { const ks = path.split('.'); let o = obj; ks.slice(0, -1).forEach(k => { o = o[k] = o[k] || {}; }); o[ks[ks.length - 1]] = val; return obj; }
-const fieldT = {};
-function saveField(el) {
-  const f = el.dataset.f, k = el.dataset.k || S.day;
-  let v = el.value;
-  if (el.type === 'number') v = v === '' ? null : +v;
-  clearTimeout(fieldT[f + k]);
-  fieldT[f + k] = setTimeout(() => Cloud.merge(dayPath(k), setPath({}, f, v)), 450);
-}
-function saveSettings(patch) { Cloud.merge('life/settings', patch); }
-function deedTime(k) { return k === todayKey() ? Date.now() : keyDate(k).getTime() + 12 * 3600000; }
-function logDeed(kk, label) {
-  const id = uid(), k = S.day;
-  Cloud.merge(deedPath(k), { e: { [id]: { t: deedTime(k), k: kk, l: label } } });
-  if (navigator.vibrate) navigator.vibrate(12);
-  const charity = /charity/i.test(label);
-  toast((kk === 'g' ? 'Recorded: ' : 'Noted: ') + label, [
-    { label: 'Undo', fn: () => Cloud.merge(deedPath(k), { e: { [id]: null } }) },
-    { label: charity ? 'Add amount' : 'Add note', fn: () => editDeed(id, k) }
-  ]);
-}
-function editDeed(id, k) {
-  k = k || S.day;
-  const e = ((Cloud.get(deedPath(k)) || {}).e || {})[id]; if (!e) return;
-  const cur = settings().p.currency || 'BHD';
-  openSheet(`<h3>${esc(e.l)}</h3>
-    ${e.k === 'g' ? `<div class="field"><label>Amount (${esc(cur)}, optional)</label><input class="inp" id="de-a" type="number" step="0.001" inputmode="decimal" value="${esc(e.a || '')}"></div>` : ''}
-    <div class="field"><label>Note (optional)</label><input class="inp" id="de-n" value="${esc(e.n || '')}"></div>
-    ${e.k === 'b' ? `<label class="row" style="margin-bottom:12px"><input type="checkbox" id="de-m" ${e.m ? 'checked' : ''}> I made it right ${AMENDS[e.l] ? `<span class="sub">— ${esc(AMENDS[e.l])}</span>` : ''}</label>` : ''}
-    <div class="row"><button class="btn danger" data-sa="ddel">Delete</button><span class="grow"></span><button class="btn" data-sa="close">Cancel</button><button class="btn primary" data-sa="dsave">Save</button></div>`);
-  $('#sheetBox').onclick = ev => {
-    const a = ev.target.closest('[data-sa]'); if (!a) return;
-    if (a.dataset.sa === 'close') return closeSheet();
-    if (a.dataset.sa === 'ddel') { Cloud.merge(deedPath(k), { e: { [id]: null } }); closeSheet(); return toast('Deleted'); }
-    const patch = { n: $('#de-n').value.trim() || null };
-    if ($('#de-a')) patch.a = $('#de-a').value === '' ? null : +$('#de-a').value;
-    if ($('#de-m')) patch.m = $('#de-m').checked;
-    Cloud.merge(deedPath(k), { e: { [id]: patch } }); closeSheet(); toast('Saved');
-  };
-}
-function deedSheet(kk) {
-  const s = settings();
-  openSheet(`<h3>${kk === 'g' ? '🌿 Record a good deed' : '⚠️ Record a bad deed'}</h3><div class="deedgrid">${s.deeds[kk].map(l => `<button class="deed ${kk}" data-sl="${esc(l)}">${esc(l)}</button>`).join('')}</div>
-    <div class="row" style="margin-top:14px"><span class="grow"></span><button class="btn" data-sa="close">Close</button></div>`);
-  $('#sheetBox').onclick = ev => {
-    const b = ev.target.closest('[data-sl]');
-    if (b) { closeSheet(); logDeed(kk, b.dataset.sl); return; }
-    if (ev.target.closest('[data-sa=close]')) closeSheet();
-  };
+  if (st === 'ios-install') html = `<div class="banner"><b>Get pop-ups on your iPhone</b>Open this page in Safari → tap <b style="display:inline">Share</b> → <b style="display:inline">Add to Home Screen</b>. Then open Life System from your Home Screen.</div>`;
+  else if (st === 'denied') html = `<div class="banner warn"><b>Notifications are blocked</b>${Push.isIOS ? 'iPhone Settings → Notifications → Life System → Allow Notifications.' : 'Click the lock icon left of the address → Notifications → Allow, then reload.'}</div>`;
+  else if (st === 'off') html = `<div class="banner"><b>Turn on pop-ups for this device</b>So reminders appear on your screen even when the app is closed.<div style="margin-top:10px"><button class="btn primary small" data-a="pushon">Turn on notifications</button></div></div>`;
+  else if (st === 'unsupported') html = `<div class="banner warn">This browser can't show notifications. Use the Home Screen app on iPhone, or Edge/Chrome on your laptop.</div>`;
+  if ($('#pushBanner')) $('#pushBanner').innerHTML = html;
 }
 
-/* ---------- reminders actions ---------- */
-function updateQA() {
-  const c = composeQA(), el = $('#qaPrev'), btn = $('[data-a=qadd]');
-  if (!el) return;
-  el.innerHTML = !S.qa.text.trim() && !S.qa.more ? '<span class="sub">Type anything — e.g. “call mom tomorrow 5pm”, “water every 2 hours 9am-9pm”, “gym every sun, mon, wed, thu 7pm”.</span>'
-    : !c.next ? '<span>⏰</span><span><b>When?</b> Pick a time below, or add it to your text.</span>'
-    : `<span>${c.rule.kind === 'none' ? '🔔' : '🔁'}</span><span><b>${esc(c.title || 'Reminder')}</b><br><span class="sub">${whenText(c.next)}${c.rule.kind !== 'none' ? ' · ' + esc(Sched.describe(c.rule)) : ''}</span></span>`;
-  if (btn) btn.disabled = !c.next;
+/* ---------- composer ---------- */
+const WHEN = [['m10', 'In 10 min'], ['h1', 'In 1 hour'], ['tonight', 'Tonight 9 PM'], ['tom', 'Tomorrow 9 AM'], ['pick', 'Pick date & time'], ['none', 'No time, just note it']];
+const REP = [['once', 'Once'], ['d1', 'Every day'], ['work', 'Work days'], ['w', 'Every week'], ['h1', 'Every hour'], ['custom', 'Custom…']];
+const MED_RE = /\b(med|meds|medicine|medication|pill|pills|tablet|tablets|vitamin|vitamins|dose)\b/i;
+function chipWhen(id, now) {
+  const tk = dkey(new Date(now));
+  if (id === 'm10') return { ms: now + 600000 };
+  if (id === 'h1') return { ms: now + 3600000 };
+  if (id === 'tonight') { const t = Parse.at(tk, '21:00'); return { ms: t > now ? t : Parse.at(addDays(tk, 1), '21:00'), hm: '21:00' }; }
+  if (id === 'tom') return { ms: Parse.at(addDays(tk, 1), '09:00'), hm: '09:00' };
+  if (id === 'pick') { const d = ($('#c-date') || {}).value || tk, t = ($('#c-time') || {}).value || '09:00'; return { ms: Parse.at(d, t), hm: t }; }
+  return null;
 }
-async function addFromQA() {
-  const c = composeQA();
-  if (!c.next) return toast('Add a time, or tap one of the “When” options.');
-  if (c.rule.kind === 'none' && c.next < Date.now() - 30000) return toast('That time has already passed.');
-  if (!c.title) c.title = 'Reminder';
-  try {
-    const btn = $('[data-a=qadd]'); if (btn) btn.disabled = true;
-    await Rem.add(c);
-    S.qa = { text: '', when: null, rep: null, more: false, formInit: null };
-    S.keepScroll = true; render();
-    const st = await Push.state();
-    toast('Reminder set · ' + whenText(c.next), st === 'on' ? [] : [{ label: 'Turn on notifications', fn: () => go('reminders') }]);
-  } catch (e) { toast(errMsg(e)); updateQA(); }
+function chipRule(id) {
+  return ({ d1: { kind: 'days', every: 1 }, work: { kind: 'weekly', days: Prefs.get().workdays.slice() }, w: { kind: 'weekly', days: [] }, h1: { kind: 'hours', every: 1 } })[id] || null;
 }
-function editReminder(id) {
-  const r = Rem.list().find(x => x.id === id); if (!r) return;
-  openSheet(`<h3>Edit reminder</h3>${formHTML('ed', { withTitle: true, title: r.title, note: r.note, next: r.next_at ? Date.parse(r.next_at) : null, rule: r.rule })}
-    <div class="row"><span class="grow"></span><button class="btn" data-sa="close">Cancel</button><button class="btn primary" data-sa="save">Save</button></div>`);
-  $('#sheetBox').onclick = async ev => {
-    if (handleFormClick(ev)) return;
-    const a = ev.target.closest('[data-sa]'); if (!a) return;
-    if (a.dataset.sa === 'close') return closeSheet();
-    const v = readForm('ed');
-    if (!v.title) return toast('Give the reminder a name.');
-    if (!v.next) return toast('Choose a date and time.');
-    if (v.rule.kind === 'none' && v.next < Date.now() - 30000) return toast('That time has already passed.');
-    try { await Rem.update(id, { title: v.title, note: v.note || null, rule: v.rule, next_at: new Date(v.next).toISOString(), enabled: true, done: false }); closeSheet(); toast('Saved · ' + whenText(v.next)); }
-    catch (e) { toast(errMsg(e)); }
-  };
-  $('#sheetBox').onchange = handleFormChange;
+function customRule(pre) {
+  const g = id => { const el = document.getElementById(pre + '-' + id); return el ? el.value : ''; };
+  const kind = g('kind') || 'days', rule = { kind, tz: TZ };
+  const days = $$('#' + pre + '-days button.on').map(b => +b.dataset.d);
+  if (['minutes', 'hours', 'days'].includes(kind)) rule.every = Math.max(1, parseInt(g('every'), 10) || 1);
+  if (kind === 'weekly' || ((kind === 'minutes' || kind === 'hours') && days.length && days.length < 7)) rule.days = days;
+  if (kind === 'minutes' || kind === 'hours') { const ad = document.getElementById(pre + '-allday'); if (ad && !ad.classList.contains('on')) { rule.ws = g('ws'); rule.we = g('we'); } }
+  else if (g('at')) rule.at = g('at');
+  return rule;
 }
-function handleFormClick(ev) {
-  const b = ev.target.closest('[data-a=dayt]');
-  if (b) { ev.preventDefault(); b.classList.toggle('on'); if (S.route === 'reminders' && S.qa.more) updateQA(); return true; }
-  return false;
+function customHTML(pre, r) {
+  r = r || { kind: 'days', every: 1 };
+  const P = Prefs.get(), kind = r.kind === 'none' ? 'days' : r.kind, days = r.days || [];
+  const allDay = (r.kind === 'minutes' || r.kind === 'hours') ? !(r.ws && r.we) : false; // new hourly reminders default to quiet hours
+  return `<div class="grid2"><div class="field"><label>Repeat</label><select class="inp" id="${pre}-kind" data-k="kind">
+      ${[['minutes', 'Every … minutes'], ['hours', 'Every … hours'], ['days', 'Every … days'], ['weekly', 'On certain days'], ['monthly', 'Every month']].map(([k, l]) => `<option value="${k}" ${k === kind ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+    <div class="field ${['minutes', 'hours', 'days'].includes(kind) ? '' : 'hidden'}" id="${pre}-everyf"><label>Every</label><input class="inp" type="number" min="1" inputmode="numeric" id="${pre}-every" value="${r.every || (kind === 'minutes' ? 30 : 1)}"></div></div>
+  <div class="field ${['weekly', 'minutes', 'hours'].includes(kind) ? '' : 'hidden'}" id="${pre}-daysf"><label>${kind === 'weekly' ? 'On these days' : 'Only on these days (optional)'}</label>
+    <div class="days7" id="${pre}-days">${DN.map((n, i) => `<button type="button" data-d="${i}" class="${days.includes(i) ? 'on' : ''}">${n}</button>`).join('')}</div></div>
+  <div class="field ${['days', 'weekly', 'monthly'].includes(kind) ? '' : 'hidden'}" id="${pre}-atf"><label>At</label><input class="inp" type="time" id="${pre}-at" value="${r.at || ''}"></div>
+  <div class="${['minutes', 'hours'].includes(kind) ? '' : 'hidden'}" id="${pre}-winf">
+    <div class="toggle" data-k="allday"><button type="button" class="switch ${allDay ? 'on' : ''}" id="${pre}-allday"></button><div class="txt">All day and night<small>Off = only between the hours below</small></div></div>
+    <div class="grid2 ${allDay ? 'hidden' : ''}" id="${pre}-win"><div class="field"><label>From</label><input class="inp" type="time" id="${pre}-ws" value="${r.ws || P.ws}"></div>
+      <div class="field"><label>Until</label><input class="inp" type="time" id="${pre}-we" value="${r.we || P.we}"></div></div></div>`;
 }
-function handleFormChange(ev) {
-  const t = ev.target, id = t.id || '';
-  const pre = id.split('-')[0];
-  if (t.dataset.a === 'formkind') {
-    const k = t.value;
-    $('#' + pre + '-everyf').classList.toggle('hidden', !['minutes', 'hours', 'days'].includes(k));
-    $('#' + pre + '-daysf').classList.toggle('hidden', !['weekly', 'minutes', 'hours'].includes(k));
-    $('#' + pre + '-winf').classList.toggle('hidden', !['minutes', 'hours'].includes(k));
-    $('#' + pre + '-daysf label').textContent = k === 'weekly' ? 'On these days' : 'Only on these days (optional)';
-    const ev2 = $('#' + pre + '-every'); if (ev2 && k === 'minutes' && +ev2.value < 2) ev2.value = 30;
+function syncCustom(pre) {
+  const k = ($('#' + pre + '-kind') || {}).value; if (!k) return;
+  $('#' + pre + '-everyf').classList.toggle('hidden', !['minutes', 'hours', 'days'].includes(k));
+  $('#' + pre + '-daysf').classList.toggle('hidden', !['weekly', 'minutes', 'hours'].includes(k));
+  $('#' + pre + '-atf').classList.toggle('hidden', !['days', 'weekly', 'monthly'].includes(k));
+  $('#' + pre + '-winf').classList.toggle('hidden', !['minutes', 'hours'].includes(k));
+  $('#' + pre + '-daysf label').textContent = k === 'weekly' ? 'On these days' : 'Only on these days (optional)';
+}
+function compose() {
+  const c = S.c, now = Date.now(), P = Prefs.get();
+  const p = Parse.parse(c.text, now, { workdays: P.workdays, defaultWindow: [P.ws, P.we] });
+  const title = p.title || '';
+  if (c.when === 'none') return { title, next: null, rule: { kind: 'none', tz: TZ }, note: '', noTime: true };
+  const when = c.when ? chipWhen(c.when, now) : null;
+  let rule;
+  if (c.rep === 'once') rule = { kind: 'none', tz: TZ };
+  else if (c.rep === 'custom') rule = customRule('c');
+  else if (c.rep) rule = Object.assign({ tz: TZ }, chipRule(c.rep));
+  else rule = Object.assign({}, p.rule);
+  const startMs = when ? when.ms : (p.next || null);
+  const startHM = when ? (when.hm || hmStr(new Date(when.ms))) : (p.rule.at || (p.next ? hmStr(new Date(p.next)) : null));
+  let next = null;
+  if (rule.kind === 'none') next = startMs;
+  else if (rule.kind === 'minutes' || rule.kind === 'hours') {
+    if (c.rep !== 'custom' && !(rule.ws && rule.we && !rule.autoWin)) {
+      if (p.rule.ws && !p.rule.autoWin) { rule.ws = p.rule.ws; rule.we = p.rule.we; } else { rule.ws = P.ws; rule.we = P.we; }
+    }
+    next = Sched.first(rule, now, when ? when.ms : null);
+  } else {
+    if (!(c.rep === 'custom' && rule.at)) rule.at = startHM || '09:00';
+    const sd = new Date(startMs || now);
+    if (rule.kind === 'weekly' && !(rule.days && rule.days.length)) rule.days = [sd.getDay()];
+    if (rule.kind === 'monthly' && !rule.dom) rule.dom = sd.getDate();
+    next = Sched.first(rule, now, startMs ? Parse.at(dkey(sd), '00:00') : null);
   }
-  if (t.dataset.a === 'allday') $('#' + pre + '-win').classList.toggle('hidden', t.checked);
-  if (pre === 'qa') updateQA();
+  delete rule.autoWin;
+  if (c.nag && rule.kind !== 'minutes' && rule.kind !== 'hours') { rule.nag = P.nag || 10; rule.nagMax = 6; } else { delete rule.nag; delete rule.nagMax; }
+  return { title, next, rule, note: '' };
+}
+function refreshComposer() {
+  if (!S.c) return;
+  const c = S.c, r = compose();
+  $$('#c-when .chip').forEach(b => b.classList.toggle('on', b.dataset.v === c.when));
+  $$('#c-rep .chip').forEach(b => b.classList.toggle('on', b.dataset.v === c.rep));
+  $('#c-pick').classList.toggle('hidden', c.when !== 'pick');
+  $('#c-custom').classList.toggle('hidden', c.rep !== 'custom');
+  $('#c-repwrap').classList.toggle('hidden', c.when === 'none');
+  const interval = r.rule.kind === 'minutes' || r.rule.kind === 'hours';
+  $('#c-nagrow').classList.toggle('hidden', c.when === 'none' || interval);
+  $('#c-nag').classList.toggle('on', !!c.nag);
+  let prev;
+  if (!c.text.trim()) prev = '<span>✍️</span><span class="sub">Type what you need to remember. You can also write the time, like “call mom tomorrow 5pm” or “water every hour”.</span>';
+  else if (r.noTime) prev = `<span>📝</span><span><b>${esc(r.title || 'Note')}</b><br><span class="sub">Saved as a note — no alert</span></span>`;
+  else if (!r.next) prev = `<span>⏰</span><span><b>${esc(r.title || 'Reminder')}</b><br><span class="sub">When? Pick a time below.</span></span>`;
+  else prev = `<span>${r.rule.kind === 'none' ? '🔔' : '🔁'}</span><span><b>${esc(r.title || 'Reminder')}</b><br><span class="sub">${esc(whenText(r.next))}${r.rule.kind !== 'none' ? ' · ' + esc(Sched.describe(r.rule)) : ''}${r.rule.nag ? ' · keeps reminding' : ''}</span></span>`;
+  $('#c-prev').innerHTML = prev;
+  $('#c-save').disabled = !c.text.trim() || (!r.next && !r.noTime);
+  $('#c-save').textContent = r.noTime ? 'Save note' : 'Save reminder';
+}
+function openComposer(text) {
+  S.c = { text: text || '', when: null, rep: null, nag: false, nagTouched: false };
+  const tk = todayKey(), soon = new Date(Date.now() + 3600000);
+  openSheet(`<h3>New reminder<span class="grow"></span>${CLOSE}</h3>
+    <form id="c-form" autocomplete="off"><input class="inp big" id="c-text" placeholder="What do you need to remember?" enterkeyhint="done" value="${esc(S.c.text)}"></form>
+    <div class="preview" id="c-prev"></div>
+    <div class="lbl">When</div><div class="chips" id="c-when">${WHEN.map(([v, l]) => `<button type="button" class="chip" data-v="${v}">${l}</button>`).join('')}</div>
+    <div class="grid2 hidden" id="c-pick" style="margin-top:10px"><input class="inp" type="date" id="c-date" value="${tk}"><input class="inp" type="time" id="c-time" value="${hmStr(soon)}"></div>
+    <div id="c-repwrap"><div class="lbl">Repeat</div><div class="chips" id="c-rep">${REP.map(([v, l]) => `<button type="button" class="chip" data-v="${v}">${l}</button>`).join('')}</div>
+      <div class="hidden" id="c-custom" style="margin-top:12px">${customHTML('c')}</div></div>
+    <div class="toggle" id="c-nagrow" data-k="nag"><button type="button" class="switch" id="c-nag"></button><div class="txt">Keep reminding me until I tap Done<small>Again every ${Prefs.get().nag || 10} min, up to an hour — good for medication</small></div></div>
+    <button class="btn primary" style="width:100%;margin-top:6px" id="c-save">Save reminder</button>`);
+  const box = $('#sheetBox');
+  const inp = $('#c-text');
+  inp.focus();
+  box.oninput = e => {
+    if (e.target.id === 'c-text') { S.c.text = e.target.value; if (!S.c.nagTouched) S.c.nag = MED_RE.test(S.c.text); }
+    refreshComposer();
+  };
+  box.onchange = e => { if (e.target.id === 'c-kind') syncCustom('c'); refreshComposer(); };
+  box.onclick = e => {
+    if (e.target.closest('[data-sa=close]')) return closeSheet();
+    const chip = e.target.closest('.chip');
+    if (chip && chip.closest('#c-when')) { S.c.when = S.c.when === chip.dataset.v ? null : chip.dataset.v; return refreshComposer(); }
+    if (chip && chip.closest('#c-rep')) { S.c.rep = S.c.rep === chip.dataset.v ? null : chip.dataset.v; if (S.c.rep === 'custom') syncCustom('c'); return refreshComposer(); }
+    const day = e.target.closest('.days7 button'); if (day) { day.classList.toggle('on'); return refreshComposer(); }
+    const tg = e.target.closest('.toggle');
+    if (tg && tg.dataset.k === 'nag') { S.c.nag = !S.c.nag; S.c.nagTouched = true; return refreshComposer(); }
+    if (tg && tg.dataset.k === 'allday') { const sw = $('#c-allday'); sw.classList.toggle('on'); $('#c-win').classList.toggle('hidden', sw.classList.contains('on')); return refreshComposer(); }
+    if (e.target.closest('#c-save')) saveComposer();
+  };
+  $('#c-form').onsubmit = e => { e.preventDefault(); saveComposer(); };
+  refreshComposer();
+}
+async function saveComposer() {
+  const r = compose();
+  if (!S.c.text.trim()) return;
+  if (!r.next && !r.noTime) return toast('Pick a time, or choose “No time, just note it”.');
+  if (r.next && r.rule.kind === 'none' && r.next < Date.now() - 30000) return toast('That time has already passed.');
+  r.title = r.title || S.c.text.trim();
+  $('#c-save').disabled = true;
+  try {
+    const res = await Rem.add(r);
+    closeSheet();
+    const msg = r.noTime ? 'Saved to your notes' : 'Reminder set · ' + whenText(r.next);
+    toast(res && res.queued ? msg + ' (will sync when online)' : msg, S.push === 'on' || r.noTime ? [] : [{ label: 'Turn on pop-ups', fn: () => Push.enable().then(() => { toast('Pop-ups are on ✓'); render(); }).catch(e => toast(errMsg(e))) }]);
+  } catch (e) { toast(errMsg(e)); $('#c-save').disabled = false; }
 }
 
-/* ---------- click handling ---------- */
+/* ---------- edit ---------- */
+function openEdit(id) {
+  const r = Rem.find(id); if (!r) return;
+  const next = r.next_at ? new Date(Date.parse(r.next_at)) : null;
+  const rule = r.rule || { kind: 'none' }, rep = rule.kind && rule.kind !== 'none';
+  const base = next || new Date(Date.now() + 3600000);
+  openSheet(`<h3>Edit<span class="grow"></span>${CLOSE}</h3>
+    <div class="field"><label>Reminder</label><input class="inp big" id="e-title" value="${esc(r.title)}"></div>
+    <div class="field"><label>Note (shown in the pop-up)</label><input class="inp" id="e-note" value="${esc(r.note || '')}" placeholder="Optional"></div>
+    <div class="toggle" data-k="hastime"><button type="button" class="switch ${next || rep ? 'on' : ''}" id="e-hastime"></button><div class="txt">Remind me<small>Off = keep it as a note with no alert</small></div></div>
+    <div id="e-timewrap" class="${next || rep ? '' : 'hidden'}">
+      <div class="toggle" data-k="rep"><button type="button" class="switch ${rep ? 'on' : ''}" id="e-rep"></button><div class="txt">Repeat</div></div>
+      <div class="grid2 ${rep ? 'hidden' : ''}" id="e-once"><div class="field"><label>Date</label><input class="inp" type="date" id="e-date" value="${dkey(base)}"></div><div class="field"><label>Time</label><input class="inp" type="time" id="e-time" value="${hmStr(base)}"></div></div>
+      <div class="${rep ? '' : 'hidden'}" id="e-repf">${customHTML('e', rep ? Object.assign({}, rule, { at: rule.at || hmStr(base) }) : { kind: 'days', every: 1, at: hmStr(base) })}</div>
+      <div class="toggle" data-k="nag" id="e-nagrow"><button type="button" class="switch ${rule.nag ? 'on' : ''}" id="e-nag"></button><div class="txt">Keep reminding me until I tap Done<small>Again every ${Prefs.get().nag || 10} min, up to an hour</small></div></div>
+    </div>
+    <div class="row" style="margin-top:10px"><button class="btn danger" data-sa="del">Delete</button><span class="grow"></span><button class="btn primary" data-sa="save">Save</button></div>`);
+  const box = $('#sheetBox');
+  box.onchange = e => { if (e.target.id === 'e-kind') syncCustom('e'); };
+  box.onclick = async e => {
+    if (e.target.closest('[data-sa=close]')) return closeSheet();
+    const day = e.target.closest('.days7 button'); if (day) { day.classList.toggle('on'); return; }
+    const tg = e.target.closest('.toggle');
+    if (tg) {
+      const k = tg.dataset.k;
+      const sw = tg.querySelector('.switch'); sw.classList.toggle('on');
+      if (k === 'hastime') $('#e-timewrap').classList.toggle('hidden', !sw.classList.contains('on'));
+      if (k === 'rep') { $('#e-once').classList.toggle('hidden', sw.classList.contains('on')); $('#e-repf').classList.toggle('hidden', !sw.classList.contains('on')); syncCustom('e'); }
+      if (k === 'allday') $('#e-win').classList.toggle('hidden', sw.classList.contains('on'));
+      return;
+    }
+    const a = e.target.closest('[data-sa]'); if (!a) return;
+    if (a.dataset.sa === 'del') {
+      try { await Rem.remove(id); closeSheet(); toast('Deleted', [{ label: 'Undo', fn: () => Rem.add({ title: r.title, note: r.note, next: r.next_at ? Math.max(Date.parse(r.next_at), Date.now() + 60000) : null, rule: r.rule }).catch(x => toast(errMsg(x))) }]); }
+      catch (x) { toast(errMsg(x)); }
+      return;
+    }
+    const title = $('#e-title').value.trim(); if (!title) return toast('Give it a name.');
+    const note = $('#e-note').value.trim() || null;
+    const hasTime = $('#e-hastime').classList.contains('on'), isRep = $('#e-rep').classList.contains('on');
+    let patch = { title, note, done: false, enabled: true };
+    if (!hasTime) patch = Object.assign(patch, { next_at: null, rule: { kind: 'none', tz: TZ } });
+    else if (!isRep) {
+      const t = Parse.at($('#e-date').value || todayKey(), $('#e-time').value || '09:00');
+      if (t < Date.now() - 30000) return toast('That time has already passed.');
+      patch = Object.assign(patch, { next_at: iso(t), rule: { kind: 'none', tz: TZ } });
+    } else {
+      const nr = customRule('e');
+      if (nr.kind === 'weekly' && !(nr.days && nr.days.length)) return toast('Pick at least one day.');
+      if (!['minutes', 'hours'].includes(nr.kind) && !nr.at) nr.at = hmStr(base);
+      if (nr.kind === 'monthly') nr.dom = rule.dom || base.getDate();
+      patch = Object.assign(patch, { rule: nr, next_at: iso(Sched.first(nr, Date.now())) });
+    }
+    if (hasTime && $('#e-nag').classList.contains('on') && !['minutes', 'hours'].includes(patch.rule.kind)) { patch.rule.nag = Prefs.get().nag || 10; patch.rule.nagMax = 6; }
+    try { await Rem.update(id, patch); closeSheet(); toast(patch.next_at ? 'Saved · ' + whenText(Date.parse(patch.next_at)) : 'Saved'); }
+    catch (x) { toast(errMsg(x)); }
+  };
+}
+
+/* ---------- settings ---------- */
+function openSettings() {
+  const P = Prefs.get();
+  openSheet(`<h3>Settings<span class="grow"></span>${CLOSE}</h3>
+    <div class="lbl" style="margin-top:0">Colours</div>
+    <div class="themes">${THEMES.map(([id, name, c1, c2]) => `<button class="theme ${P.theme === id ? 'on' : ''}" data-theme="${id}"><div class="sw" style="background:${c2};border:1px solid rgba(128,128,128,.25)"><i style="background:${c1}"></i></div>${name}</button>`).join('')}</div>
+    <div class="lbl">Pop-up notifications</div>
+    <div id="set-push" class="sub">Checking…</div>
+    <div id="set-devs" style="margin-top:8px"></div>
+    <div class="lbl">Hourly reminders stay quiet outside</div>
+    <div class="grid2"><div class="field"><label>From</label><input class="inp" type="time" id="set-ws" value="${P.ws}"></div><div class="field"><label>Until</label><input class="inp" type="time" id="set-we" value="${P.we}"></div></div>
+    <div class="field"><label>“Keep reminding me” repeats every</label><select class="inp" id="set-nag">${[5, 10, 15, 20].map(n => `<option value="${n}" ${+P.nag === n ? 'selected' : ''}>${n} minutes</option>`).join('')}</select></div>
+    <div class="field"><label>My work days</label><div class="days7" id="set-wd">${DN.map((n, i) => `<button type="button" data-d="${i}" class="${P.workdays.includes(i) ? 'on' : ''}">${n}</button>`).join('')}</div></div>
+    <div class="lbl">Account</div>
+    <p class="sub" style="margin:0 0 10px">Signed in as <b>${esc(USER && USER.email || '')}</b></p>
+    <div class="row wrap"><button class="btn small" data-sa="update">Check for update</button><button class="btn small danger" data-sa="signout">Sign out</button></div>
+    <p class="sub" style="margin-top:12px">Life System ${VERSION}</p>`);
+  fillSettingsPush();
+  const box = $('#sheetBox');
+  box.onchange = e => {
+    if (e.target.id === 'set-ws' || e.target.id === 'set-we') Prefs.set({ ws: $('#set-ws').value || '07:00', we: $('#set-we').value || '23:00' });
+    if (e.target.id === 'set-nag') Prefs.set({ nag: +e.target.value });
+  };
+  box.onclick = async e => {
+    if (e.target.closest('[data-sa=close]')) return closeSheet();
+    const th = e.target.closest('.theme');
+    if (th) { Prefs.set({ theme: th.dataset.theme }); applyTheme(th.dataset.theme); $$('.theme', box).forEach(b => b.classList.toggle('on', b === th)); return; }
+    const wd = e.target.closest('#set-wd button');
+    if (wd) { wd.classList.toggle('on'); Prefs.set({ workdays: $$('#set-wd button.on').map(b => +b.dataset.d) }); return; }
+    const a = e.target.closest('[data-sa],[data-a]'); if (!a) return;
+    const act = a.dataset.sa || a.dataset.a;
+    if (act === 'signout') { await Auth.signOut(); location.reload(); }
+    if (act === 'update') checkUpdate(true);
+    if (act === 'pushon') { a.disabled = true; try { await Push.enable(); toast('Pop-ups are on for this device ✓'); } catch (x) { toast(errMsg(x)); } fillSettingsPush(); render(); }
+    if (act === 'pushtest') pushTest();
+    if (act === 'devdel') { try { await sb.from('life_push_subs').delete().eq('id', a.dataset.id); toast('Removed'); fillSettingsPush(); } catch (x) { toast(errMsg(x)); } }
+  };
+}
+async function fillSettingsPush() {
+  const el = $('#set-push'); if (!el) return;
+  const st = await Push.state();
+  let html = '';
+  if (st === 'on') {
+    html = `<div class="row wrap"><span class="pill good">On for this ${esc(Push.device())}</span><button class="btn small" data-a="pushtest">Send a test</button></div>`;
+    try {
+      const s = await Push.status(), age = s.lastTick ? (Date.parse(s.now) - Date.parse(s.lastTick)) / 1000 : null;
+      html += `<div style="margin-top:8px">${age == null ? '<span class="pill warn">Reminder timer isn’t running yet</span>' : age < 180 ? '<span class="pill good">Reminder timer running ✓</span>' : `<span class="pill warn">Reminder timer last ran ${Math.round(age / 60)} min ago</span>`}</div>`;
+    } catch (e) { html += `<div style="margin-top:8px"><span class="pill warn">Can’t reach the reminder service</span></div>`; }
+  } else if (st === 'off') html = `<button class="btn primary small" data-a="pushon">Turn on for this device</button>`;
+  else if (st === 'ios-install') html = 'Add the app to your Home Screen first (Safari → Share → Add to Home Screen), then open it from there.';
+  else if (st === 'denied') html = 'Blocked — allow notifications for Life System in your device settings.';
+  else html = 'This browser can’t show notifications.';
+  if ($('#set-push')) $('#set-push').innerHTML = html;
+  try {
+    const { data } = await sb.from('life_push_subs').select('id,device,last_ok,endpoint').order('created_at');
+    let mine = ''; try { mine = localStorage.getItem('ls-push-endpoint') || ''; } catch (_) { }
+    const d = $('#set-devs');
+    if (d) d.innerHTML = (data || []).length ? `<div class="card" style="margin:0">${data.map(x => `<div class="item"><div class="body"><div class="t">${esc(x.device || 'Device')}${x.endpoint === mine ? ' <span class="pill good">this one</span>' : ''}</div><div class="m">${x.last_ok ? 'Last pop-up ' + esc(whenText(Date.parse(x.last_ok))) : 'No pop-ups yet'}</div></div><button class="btn small danger" data-a="devdel" data-id="${x.id}">Remove</button></div>`).join('')}</div>` : '';
+  } catch (_) { }
+}
+async function pushTest() {
+  try {
+    const r = await Push.test(), res = (r && r.results) || [];
+    const ok = res.filter(x => x.status >= 200 && x.status < 300).length;
+    if (!res.length) toast('No devices yet. Turn on notifications first.');
+    else if (ok === res.length) toast('Test sent to ' + ok + ' device' + (ok === 1 ? '' : 's') + ' ✓');
+    else toast('Sent to ' + ok + ' of ' + res.length + ': ' + res.filter(x => !(x.status >= 200 && x.status < 300)).map(x => (x.device || 'device') + ' ' + x.status).join(', '), [], 8000);
+  } catch (e) { toast('Test failed: ' + errMsg(e), [], 8000); }
+}
+
+/* ---------- main-screen actions ---------- */
+async function addNight(k, time) {
+  const n = NIGHT.find(x => x[0] === k); if (!n) return;
+  const at = time || ($('#night-' + k) || {}).value || n[3];
+  const rule = { kind: 'days', every: 1, at, tz: TZ };
+  if (n[4]) { rule.nag = Prefs.get().nag || 10; rule.nagMax = 6; }
+  const next = Sched.first(rule, Date.now());
+  await Rem.add({ title: n[2], rule, next });
+  return next;
+}
 document.addEventListener('click', async e => {
   const el = e.target.closest('[data-a]');
   if (!el || el.closest('#sheet')) return;
-  const a = el.dataset.a, d = el.dataset;
-  if (el.tagName === 'A' || a === 'qadd' || a === 'qmore' || el.tagName === 'BUTTON') e.preventDefault();
-  const k = S.day, day0 = day(k);
-  switch (a) {
-    case 'go': go(d.to, { focus: d.focus }); break;
-    case 'day': S.day = d.n === '0' ? todayKey() : addDays(S.day, +d.n); S.keepScroll = true; render(); break;
-    case 'hab': {
-      const v = (day0.h || {})[d.id];
-      Cloud.merge(dayPath(k), { h: { [d.id]: v === 1 ? null : 1 } });
-      if (navigator.vibrate && v !== 1) navigator.vibrate(10);
-      break;
-    }
-    case 'na': { const v = (day0.h || {})[d.id]; Cloud.merge(dayPath(k), { h: { [d.id]: v === '-' ? null : '-' } }); break; }
-    case 'water': {
-      const w = Math.max(0, (day0.w || 0) + +d.n), patch = { w };
-      if (w >= waterGlasses() && (day0.h || {}).waterGoal == null) patch.h = { waterGoal: 1 };
-      Cloud.merge(dayPath(k), patch);
-      if (+d.n > 0) toast('💧 ' + w + ' of ' + waterGlasses() + ' glasses');
-      break;
-    }
-    case 'crav': { const cr = day0.cr || {}; Cloud.merge(dayPath(k), { cr: { [d.f]: Math.max(0, (cr[d.f] || 0) + +d.n) } }); break; }
-    case 'deedsheet': deedSheet(d.k); break;
-    case 'deed': logDeed(d.k, d.l); break;
-    case 'deededit': editDeed(d.id); break;
-    case 'qwhen': S.qa.when = S.qa.when === d.id ? null : d.id; S.keepScroll = true; render(); break;
-    case 'qrep': S.qa.rep = S.qa.rep === d.id ? null : d.id; S.keepScroll = true; render(); break;
-    case 'qmore': S.qa.formInit = S.qa.more ? null : composeQA(); S.qa.more = !S.qa.more; S.keepScroll = true; render(); break;
-    case 'qadd': addFromQA(); break;
-    case 'dayt': el.classList.toggle('on'); if (S.qa.more) updateQA(); break;
-    case 'redit': editReminder(d.id); break;
-    case 'rtoggle': {
-      const r = Rem.list().find(x => x.id === d.id); if (!r) break;
-      try {
-        if (r.enabled) { await Rem.update(r.id, { enabled: false }); toast('Paused'); }
-        else {
-          let next = r.next_at ? Date.parse(r.next_at) : Date.now() + 600000;
-          if (r.rule && r.rule.kind !== 'none') next = Sched.first(r.rule, Date.now());
-          else if (next < Date.now()) next = Date.now() + 600000;
-          await Rem.update(r.id, { enabled: true, done: false, next_at: new Date(next).toISOString() }); toast('Resumed · ' + whenText(next));
-        }
-      } catch (err) { toast(errMsg(err)); }
-      break;
-    }
-    case 'rdel': {
-      const r = Rem.list().find(x => x.id === d.id); if (!r) break;
-      try {
-        await Rem.remove(r.id);
-        toast('Deleted “' + r.title + '”', [{ label: 'Undo', fn: () => Rem.add({ title: r.title, note: r.note, rule: r.rule, next: Math.max(Date.parse(r.next_at) || 0, Date.now() + 60000) }).catch(x => toast(errMsg(x))) }]);
-      } catch (err) { toast(errMsg(err)); }
-      break;
-    }
-    case 'rsnooze': try { await Rem.snooze(d.id, +d.n); toast('Snoozed ' + (+d.n >= 60 ? (+d.n / 60) + ' hour' : d.n + ' min')); } catch (err) { toast(errMsg(err)); } break;
-    case 'rclear': { const dn = Rem.list().filter(r => r.done); try { for (const r of dn) await Rem.remove(r.id); toast('Cleared'); } catch (err) { toast(errMsg(err)); } break; }
-    case 'rsug': {
-      const [t, r, n] = SUGGEST()[+d.i]; const rule = Object.assign({ tz: TZ }, r);
-      try { const next = Sched.first(rule, Date.now()); await Rem.add({ title: t, note: n, rule, next }); toast('Added · next ' + whenText(next)); } catch (err) { toast(errMsg(err)); }
-      break;
-    }
-    case 'pushon': {
-      el.disabled = true; el.textContent = 'Turning on…';
-      try { await Push.enable(); S.svc = null; toast('Notifications are on for this device ✓', [{ label: 'Send a test', fn: () => pushTest() }]); }
-      catch (err) { toast(errMsg(err)); }
-      fillPushCard(); break;
-    }
-    case 'pushtest': pushTest(); break;
-    case 'devdel': {
-      try { await Cloud.client().from('life_push_subs').delete().eq('id', d.id); toast('Removed'); fillDevices(); } catch (err) { toast(errMsg(err)); }
-      break;
-    }
-    case 'chstart': saveSettings({ ch: $('#chStart').value || todayKey() }); toast('Challenge started. Day 1 — show up, not perfection.'); break;
-    case 'chreset': openSheet(`<h3>Challenge start date</h3><div class="field"><input class="inp" type="date" id="chNew" value="${settings().ch}"></div>
-        <div class="row"><button class="btn danger" data-sa="clear">Stop challenge</button><span class="grow"></span><button class="btn" data-sa="close">Cancel</button><button class="btn primary" data-sa="save">Save</button></div>`);
-      $('#sheetBox').onclick = ev => { const b = ev.target.closest('[data-sa]'); if (!b) return; if (b.dataset.sa === 'save') saveSettings({ ch: $('#chNew').value }); if (b.dataset.sa === 'clear') saveSettings({ ch: null }); closeSheet(); };
-      break;
-    case 'cal': { const [y, m] = (S.calMonth || todayKey().slice(0, 7)).split('-').map(Number); const dt = new Date(y, m - 1 + +d.n, 1); S.calMonth = dt.getFullYear() + '-' + pad(dt.getMonth() + 1); S.keepScroll = true; render(); break; }
-    case 'wday': { const p = settings().p; const i = +d.d; const w = p.workdays.includes(i) ? p.workdays.filter(x => x !== i) : [...p.workdays, i].sort(); saveSettings({ p: { workdays: w } }); break; }
-    case 'deedadd': {
-      const inp = $('#newdeed-' + d.k), v = inp.value.trim(); if (!v) break;
-      const s = settings(); if (s.deeds[d.k].includes(v)) break;
-      saveSettings({ deeds: { [d.k]: [...s.deeds[d.k], v] } }); inp.value = ''; break;
-    }
-    case 'deeddel': { const s = settings(); saveSettings({ deeds: { [d.k]: s.deeds[d.k].filter((_, i) => i !== +d.i) } }); break; }
-    case 'deedreset': saveSettings({ deeds: { g: DEF_DEEDS.g, b: DEF_DEEDS.b } }); toast('Deed buttons reset'); break;
-    case 'sync': try { await Cloud.syncNow(); await Rem.load(); toast('Synced ✓'); } catch (err) { toast(errMsg(err)); } break;
-    case 'retry': Cloud.retryFailed(); break;
-    case 'backup': {
-      const blob = new Blob([JSON.stringify({ app: 'Life System', version: VERSION, exportedAt: new Date().toISOString(), docs: Cloud.all(), reminders: Rem.list() }, null, 1)], { type: 'application/json' });
-      const url = URL.createObjectURL(blob), aEl = document.createElement('a');
-      aEl.href = url; aEl.download = 'life-system-backup-' + todayKey() + '.json'; document.body.appendChild(aEl); aEl.click(); aEl.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 5000); break;
-    }
-    case 'update': checkUpdate(true); break;
-    case 'sugall': S.sugAll = true; S.keepScroll = true; render(); break;
-    case 'signout': await Cloud.signOut(); location.reload(); break;
-  }
-});
-async function pushTest() {
+  e.preventDefault();
+  const a = el.dataset.a, id = el.dataset.id;
   try {
-    const r = await Push.test();
-    const res = (r && r.results) || [];
-    const ok = res.filter(x => x.status >= 200 && x.status < 300).length;
-    if (!res.length) toast('No devices are registered yet. Turn on notifications first.');
-    else if (ok === res.length) toast('Test sent to ' + ok + ' device' + (ok === 1 ? '' : 's') + ' ✓');
-    else toast('Sent to ' + ok + ' of ' + res.length + '. ' + res.filter(x => !(x.status >= 200 && x.status < 300)).map(x => (x.device || 'device') + ': ' + x.status + ' ' + (x.info || '')).join('; '), [], 9000);
-  } catch (e) { toast('Test failed: ' + errMsg(e), [], 8000); }
-}
-document.addEventListener('change', e => {
-  const t = e.target;
-  if (t.closest('#sheet')) return;
-  if (t.closest('#qaMore')) return handleFormChange(e);
-  if (t.dataset.p) { const v = t.value; saveSettings({ p: { [t.dataset.p]: v } }); return; }
-  if (t.dataset.a === 'hidehab') { saveSettings({ hide: { [t.dataset.id]: t.checked ? null : true } }); return; }
-  if (t.dataset.f) saveField(t);
+    if (a === 'compose') openComposer();
+    else if (a === 'edit') openEdit(id);
+    else if (a === 'done') { if (navigator.vibrate) navigator.vibrate(12); await Rem.done(id); toast('Done ✓', [{ label: 'Undo', fn: () => Rem.undone(id).catch(x => toast(errMsg(x))) }]); }
+    else if (a === 'undone') await Rem.undone(id);
+    else if (a === 'snooze') { await Rem.snooze(id, +el.dataset.n || 10); toast('I’ll remind you again in ' + (el.dataset.n || 10) + ' min'); }
+    else if (a === 'toggle') {
+      const r = Rem.find(id); if (!r) return;
+      if (r.enabled === false) await Rem.update(id, { enabled: true, next_at: iso(Sched.first(r.rule, Date.now())) });
+      else await Rem.update(id, { enabled: false, rule: withoutNag(r.rule) });
+    }
+    else if (a === 'night-add') { const nx = await addNight(el.dataset.k); toast('Added · first one ' + whenText(nx)); }
+    else if (a === 'night-all') {
+      const todo = NIGHT.filter(([, , , , , re]) => !Rem.all().some(r => re.test(r.title))).map(([k, , , tm]) => [k, ($('#night-' + k) || {}).value || tm]);
+      for (const [k, tm] of todo) await addNight(k, tm);
+      toast('Night routine added ✓');
+    }
+    else if (a === 'night-hide') { Prefs.set({ hideNight: true }); render(); }
+    else if (a === 'showdone') { S.showDone = !S.showDone; render(); }
+    else if (a === 'cleardone') { const G = groups(); for (const r of G.done) await Rem.remove(r.id); toast('Cleared'); }
+    else if (a === 'pushon') { el.disabled = true; await Push.enable(); toast('Pop-ups are on for this device ✓', [{ label: 'Send a test', fn: pushTest }]); render(); }
+  } catch (x) { toast(errMsg(x)); render(); }
 });
-document.addEventListener('input', e => {
-  const t = e.target;
-  if (t.id === 'qa') { S.qa.text = t.value; updateQA(); return; }
-  if (t.closest('#qaMore')) { updateQA(); return; }
-  if (t.dataset.f && t.closest('#view')) saveField(t);
-  if (t.dataset.p && $('#numbers')) { const p = Object.assign({}, settings().p, { [t.dataset.p]: t.value }); $('#numbers').innerHTML = numbersHTML(calc(p)); }
-});
-document.addEventListener('submit', e => {
-  if (e.target.id === 'qaForm') { e.preventDefault(); addFromQA(); }
-});
+$('#fab').onclick = () => openComposer();
+$('#gear').onclick = () => openSettings();
 document.addEventListener('keydown', e => {
-  if (e.key === 'Escape') closeSheet();
+  if (e.key === 'Escape' && !$('#sheet').classList.contains('hidden')) return closeSheet();
   const a = document.activeElement;
-  if (/^(INPUT|TEXTAREA|SELECT)$/.test(a && a.tagName)) return;
-  if ((e.key === 'n' || e.key === 'N' || e.key === '/') && !e.ctrlKey && !e.metaKey && !$('#app').classList.contains('hidden')) {
-    e.preventDefault(); go('reminders', { focus: true }); setTimeout(() => { const q = $('#qa'); q && q.focus(); }, 80);
-  }
+  if (/^(INPUT|TEXTAREA|SELECT)$/.test(a && a.tagName) || !$('#sheet').classList.contains('hidden')) return;
+  if ((e.key === 'n' || e.key === 'N' || e.key === '+') && !e.ctrlKey && !e.metaKey && !$('#app').classList.contains('hidden')) { e.preventDefault(); openComposer(); }
 });
-window.addEventListener('scroll', () => $('#top').classList.toggle('scrolled', window.scrollY > 4), { passive: true });
 
 /* ---------- service worker & updates ---------- */
 let swReg = null, reloading = false;
@@ -333,51 +479,47 @@ async function checkUpdate(manual) {
   if (swReg.waiting) $('#update').classList.remove('hidden');
   else if (manual) toast('You have the latest version (' + VERSION + ').');
 }
+function handleNotif(action, id) {
+  if (!id) return;
+  const go = () => action === 'done' ? Rem.done(id).then(() => toast('Done ✓')) : action === 'snooze' ? Rem.snooze(id, 10).then(() => toast('I’ll remind you again in 10 min')) : null;
+  const p = Rem.find(id) ? go() : Rem.load().then(go);
+  if (p) p.catch(x => toast(errMsg(x)));
+}
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js').then(reg => {
     if (!reg) return;
     swReg = reg;
-    if (reg.waiting) $('#update').classList.remove('hidden');
+    if (reg.waiting && navigator.serviceWorker.controller) $('#update').classList.remove('hidden');
     reg.addEventListener('updatefound', () => { const w = reg.installing; w && w.addEventListener('statechange', () => { if (w.state === 'installed' && navigator.serviceWorker.controller) $('#update').classList.remove('hidden'); }); });
   }).catch(e => console.warn('sw', e));
-  const hadController = !!navigator.serviceWorker.controller; // first install takes control silently; only reload for real updates
+  const hadController = !!navigator.serviceWorker.controller;
   navigator.serviceWorker.addEventListener('controllerchange', () => { if (reloading || !hadController) return; reloading = true; location.reload(); });
-  navigator.serviceWorker.addEventListener('message', e => {
-    const m = e.data || {};
-    if (m.type === 'notif' && m.id && m.action === 'snooze') Rem.snooze(m.id, 10).then(() => toast('Snoozed 10 min')).catch(x => toast(errMsg(x)));
-    if (m.type === 'notif') go('reminders');
-  });
+  navigator.serviceWorker.addEventListener('message', e => { const m = e.data || {}; if (m.type === 'notif') handleNotif(m.action, m.id); });
 }
 $('#update').onclick = () => { if (swReg && swReg.waiting) swReg.waiting.postMessage('skip'); else location.reload(); };
 
 /* ---------- boot ---------- */
-async function handleParams() {
-  const q = new URLSearchParams(location.search);
-  const sn = q.get('snooze');
-  if (sn || q.has('done')) history.replaceState(null, '', location.pathname + location.hash);
-  if (sn) { try { await Rem.load(); await Rem.snooze(sn, 10); toast('Snoozed 10 min'); } catch (e) { toast(errMsg(e)); } }
-}
 function startApp(user) {
-  $('#login').classList.add('hidden'); $('#app').classList.remove('hidden');
-  Cloud.hooks.status = syncUI;
-  Cloud.hooks.fail = (e, where) => { if (where !== 'pull') toast('Sync problem: ' + errMsg(e)); syncUI(); };
-  Cloud.start(user);
-  Cloud.on(scheduleRender);
-  Rem.on(() => { if (S.route === 'reminders' || S.route === 'today') scheduleRender(); });
-  Rem.start();
+  USER = user;
+  $('#login').classList.add('hidden'); $('#app').classList.remove('hidden'); $('#fab').classList.remove('hidden');
+  Rem.on(() => { if ($('#sheet').classList.contains('hidden')) render(); });
+  Rem.start().then(() => {
+    const q = new URLSearchParams(location.search), d = q.get('done'), s = q.get('snooze');
+    if (d || s) { history.replaceState(null, '', location.pathname); handleNotif(d ? 'done' : 'snooze', d || s); }
+  });
   Push.refresh();
-  handleParams();
-  route();
+  render();
+  setInterval(() => { if ($('#sheet').classList.contains('hidden') && document.visibilityState === 'visible') render(); }, 30000);
 }
 function showLogin(msg) {
-  $('#app').classList.add('hidden'); $('#login').classList.remove('hidden');
+  $('#app').classList.add('hidden'); $('#fab').classList.add('hidden'); $('#login').classList.remove('hidden');
   if (msg) { $('#loginErr').textContent = msg; $('#loginErr').classList.remove('hidden'); }
 }
 $('#loginForm').addEventListener('submit', async e => {
   e.preventDefault();
   const btn = $('#loginBtn'), err = $('#loginErr');
   btn.disabled = true; btn.textContent = 'Signing in…'; err.classList.add('hidden');
-  try { const u = await Cloud.signIn($('#em').value.trim(), $('#pw').value); startApp(u); }
+  try { startApp(await Auth.signIn($('#em').value.trim(), $('#pw').value)); }
   catch (x) {
     const m = errMsg(x);
     err.textContent = /invalid login/i.test(m) ? 'Wrong email or password.' : /fetch|network|load failed/i.test(m) ? 'No connection. Check your internet and try again.' : m;
@@ -385,18 +527,14 @@ $('#loginForm').addEventListener('submit', async e => {
   } finally { btn.disabled = false; btn.textContent = 'Sign in'; }
 });
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState !== 'visible' || $('#app').classList.contains('hidden')) return;
-  const t = todayKey();
-  if (S.lastToday !== t) { if (S.day === S.lastToday) S.day = t; S.lastToday = t; }
-  Cloud.refresh(); Rem.load().catch(() => { }); S.svc = null; scheduleRender();
+  if (document.visibilityState !== 'visible' || !USER) return;
+  Rem.load().catch(() => { }); Rem.flush(); render();
 });
-window.addEventListener('online', () => { Cloud.refresh(); syncUI(); });
-window.addEventListener('offline', syncUI);
-$('#sync').addEventListener('click', () => go('me'));
+window.addEventListener('online', () => { if (USER) { Rem.flush(); Rem.load().catch(() => { }); } });
 (async function boot() {
   if (!CFG.url || !CFG.key || !window.supabase) { $('#cfgNote').textContent = 'Setup needed: config.js is missing the Supabase URL and key.'; return showLogin(); }
-  Cloud.init(CFG.url, CFG.key);
-  Cloud.client().auth.onAuthStateChange(ev => { if (ev === 'SIGNED_OUT' && !$('#app').classList.contains('hidden')) showLogin(); });
-  const u = await Cloud.session();
+  Auth.init();
+  sb.auth.onAuthStateChange(ev => { if (ev === 'SIGNED_OUT' && USER) showLogin(); });
+  const u = await Auth.session();
   if (u) startApp(u); else showLogin();
 })();
