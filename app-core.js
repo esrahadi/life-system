@@ -1,6 +1,6 @@
-/* Life System — reminders: core (auth, reminders store, notifications, quick-add parser) */
+/* Routine Reminder — reminders: core (auth, reminders store, notifications, quick-add parser) */
 'use strict';
-const VERSION = '2.0.1';
+const VERSION = '2.1.1';
 const CFG = window.LIFE_CONFIG || {};
 const TZ = (Intl.DateTimeFormat().resolvedOptions().timeZone) || 'Asia/Bahrain';
 const $ = (s, el) => (el || document).querySelector(s);
@@ -143,21 +143,48 @@ const Rem = (() => {
   function all() { return list.concat(pending.map(p => Object.assign({ id: p.tmp, _pending: true, created_at: iso(Date.now()) }, p.row))); }
   async function done(id) {
     const r = find(id); if (!r) return;
+    const now = iso(Date.now());
+    // a snoozed copy of a medicine dose: finish it and mark the dose itself as taken
+    if (r.rule && r.rule.snoozeOf) {
+      await update(id, { done: true, enabled: false, rule: withoutNag(r.rule) });
+      const o = find(r.rule.snoozeOf);
+      if (o && isRepeat(o)) await done(o.id);
+      return;
+    }
     if (!isRepeat(r)) return update(id, { done: true, enabled: false, rule: withoutNag(r.rule) });
-    const rule = Object.assign(withoutNag(r.rule), { lastDone: iso(Date.now()) });
+    const rule = Object.assign(withoutNag(r.rule), { lastDone: now });
+    delete rule.snoozedAt; delete rule.skipped;
+    if (r.rule.med || r.rule.care) rule.log = (r.rule.log || []).concat(now).slice(-60);
     const patch = { rule };
     const next = r.next_at ? Date.parse(r.next_at) : null;
-    // ticked before its time today → skip today's alert
-    if (next && next > Date.now() && dkey(new Date(next)) === todayKey() && !isInterval(r)) patch.next_at = iso(Sched.next(r.rule, next, Date.now()));
-    return update(id, patch);
+    // ticked before its time today → skip today's alert (undo puts it back)
+    if (next && next > Date.now() && dkey(new Date(next)) === todayKey() && !isInterval(r)) { patch.next_at = iso(Sched.next(r.rule, next, Date.now())); rule.skipped = r.next_at; }
+    const res = await update(id, patch);
+    // skin & hair: "wash it out" follow-up
+    if (r.rule.care && r.rule.care.wash && typeof Care !== 'undefined') { try { await Care.afterDone(r); } catch (e) { console.warn(e); } }
+    for (const c of all().filter(x => x.rule && x.rule.snoozeOf === id && !x.done)) { try { await update(c.id, { done: true, enabled: false, rule: withoutNag(c.rule) }); } catch (_) { } }
+    return res;
   }
-  async function undone(id) { const r = find(id); if (!r) return; if (!isRepeat(r)) return update(id, { done: false }); return update(id, { rule: Object.assign({}, r.rule, { lastDone: null }) }); }
+  async function undone(id) {
+    const r = find(id); if (!r) return;
+    if (!isRepeat(r)) return update(id, { done: false });
+    const rule = Object.assign({}, r.rule, { lastDone: null });
+    if ((r.rule.med || r.rule.care) && r.rule.log && r.rule.log.length) rule.log = r.rule.log.slice(0, -1);
+    const patch = { rule };
+    if (r.rule.skipped) { if (Date.parse(r.rule.skipped) > Date.now()) patch.next_at = r.rule.skipped; delete rule.skipped; }
+    const res = await update(id, patch);
+    if (r.rule.care && typeof Care !== 'undefined') { try { await Care.afterUndone(r); } catch (_) { } }
+    return res;
+  }
   async function snooze(id, minutes) {
     const r = find(id); if (!r) return;
     const at = Date.now() + minutes * 60000;
     if (!isRepeat(r)) return update(id, { next_at: iso(at), enabled: true, done: false, rule: withoutNag(r.rule) });
-    await update(id, { rule: Object.assign(withoutNag(r.rule), { lastDone: iso(Date.now()) }) });
-    return add({ title: r.title, note: r.note, next: at, rule: { kind: 'none', tz: TZ, nag: r.rule.nag || 0, nagMax: r.rule.nagMax || 0 } });
+    const med = !!(r.rule.med || r.rule.care);
+    await update(id, { rule: Object.assign(withoutNag(r.rule), med ? { snoozedAt: iso(Date.now()) } : { lastDone: iso(Date.now()) }) });
+    const rule = { kind: 'none', tz: TZ, nag: r.rule.nag || 0, nagMax: r.rule.nagMax || 0 };
+    if (med) rule.snoozeOf = id;
+    return add({ title: r.title, note: r.note, next: at, rule });
   }
   return {
     on: f => { listeners.add(f); return () => listeners.delete(f); },

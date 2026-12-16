@@ -1,9 +1,13 @@
-// Life System service worker: keeps the app available offline and shows reminder pop-ups.
-const VERSION = 'ls-v2.0.1';
-const SHELL = ['./', 'index.html', 'config.js', 'manifest.webmanifest', 'supabase.js', 'sched.js', 'app-core.js', 'app-main.js',
-  'icon-192.png', 'icon-512.png', 'apple-touch-icon.png', 'badge-72.png',
+// Routine Reminder service worker: keeps the app available offline and shows reminder pop-ups.
+const V = '2.1.1';
+const VERSION = 'ls-v' + V;
+// files the page asks for with ?v=… are cached under the same address, so a new version never mixes with an old one
+const SHELL = ['./', 'index.html', 'config.js', 'manifest.webmanifest?v=' + V,
+  'supabase.js?v=' + V, 'sched.js?v=' + V, 'app-core.js?v=' + V, 'app-meds.js?v=' + V, 'app-care.js?v=' + V, 'app-main.js?v=' + V,
+  'icon-192.png?v=' + V, 'icon-512.png?v=' + V, 'apple-touch-icon.png?v=' + V, 'badge-72.png',
   'inter-latin-400-normal.woff2', 'inter-latin-500-normal.woff2', 'inter-latin-600-normal.woff2', 'inter-latin-700-normal.woff2'];
-self.addEventListener('install', e => { e.waitUntil(caches.open(VERSION).then(c => c.addAll(SHELL))); });
+// cache: 'reload' skips the browser's own short-term cache, so an update always stores the new files
+self.addEventListener('install', e => { e.waitUntil(caches.open(VERSION).then(c => c.addAll(SHELL.map(u => new Request(u, { cache: 'reload' }))))); });
 self.addEventListener('activate', e => {
   // only remove this app's old caches (Spend Control shares the same website address)
   e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k.startsWith('ls-') && k !== VERSION).map(k => caches.delete(k)))).then(() => self.clients.claim()));

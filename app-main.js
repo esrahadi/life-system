@@ -1,6 +1,6 @@
-/* Life System — reminders: screens and actions */
+/* Routine Reminder — reminders: screens and actions */
 'use strict';
-const S = { c: null, showDone: false, svc: null, push: null };
+const S = { c: null, showDone: false, svc: null, push: null, tab: 'rem' };
 const CHECK = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg>';
 const CLOSE = '<button class="icon-btn" data-sa="close" aria-label="Close" style="width:38px;height:38px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg></button>';
 const NIGHT = [
@@ -8,8 +8,13 @@ const NIGHT = [
   ['skin', '🧴', 'Night skincare', '21:30', false, /skin ?care/i],
   ['meds', '💊', 'Take my medication', '21:45', true, /\bmed(s|icine|ication)?\b|pill|tablet/i]
 ];
+const disp = t => Meds.showTitle(t);
+const isCareOrMed = r => Meds.isMed(r) || Care.isCare(r);
 function icon(title) {
   const t = String(title || '');
+  if (/^💊/.test(t)) return '💊';
+  if (/^🧴/.test(t)) return '🧴';
+  if (/^💇/.test(t)) return '💇';
   for (const [, ic, , , , re] of NIGHT) if (re.test(t)) return ic;
   if (/water|drink/i.test(t)) return '💧';
   if (/pray|salah|salat|dhikr|god|allah/i.test(t)) return '🤲';
@@ -33,7 +38,7 @@ function toast(msg, actions, ms) {
 }
 const errMsg = e => (e && (e.message || e.error_description)) || String(e);
 function openSheet(html) { $('#sheetBox').innerHTML = html; $('#sheetBox').onclick = null; $('#sheetBox').oninput = null; $('#sheetBox').onchange = null; $('#sheet').classList.remove('hidden'); }
-function closeSheet() { $('#sheet').classList.add('hidden'); $('#sheetBox').innerHTML = ''; S.c = null; render(); }
+function closeSheet() { $('#sheet').classList.add('hidden'); $('#sheetBox').innerHTML = ''; S.c = null; PhotoField.unbind(); render(); }
 $('#sheet').addEventListener('click', e => { if (e.target.id === 'sheet') closeSheet(); });
 
 /* ---------- grouping ---------- */
@@ -49,11 +54,14 @@ function groups() {
       else G.later.push(r);
       continue;
     }
-    G.routines.push(r);
+    const med = isCareOrMed(r);
+    if (!med) G.routines.push(r);
     if (r.enabled === false) continue;
     const sent = r.last_sent_at ? Date.parse(r.last_sent_at) : 0, ld = r.rule.lastDone ? Date.parse(r.rule.lastDone) : 0;
-    const waiting = !!r.rule.nagAt || (!isInterval(r) && sent > ld && now - sent < 12 * 3600000);
+    const quiet = Math.max(ld, r.rule.snoozedAt ? Date.parse(r.rule.snoozedAt) : 0);
+    const waiting = !!r.rule.nagAt || (!isInterval(r) && sent > quiet && now - sent < 12 * 3600000);
     if (waiting) G.now.push(r);
+    else if (med) continue;
     else if (!isInterval(r) && ld && dkey(new Date(ld)) === tk) G.today.push(Object.assign({}, r, { _doneToday: true }));
     else if (next && dkey(new Date(next)) === tk) G.today.push(r);
   }
@@ -88,12 +96,12 @@ function meta(r, ctx) {
 function item(r, ctx) {
   const done = r.done || r._doneToday;
   if (ctx === 'routine') {
-    return `<div class="item"><div class="ico">${icon(r.title)}</div><div class="body" data-a="edit" data-id="${r.id}"><div class="t">${esc(r.title)}</div><div class="m">${meta(r, ctx)}</div></div>
+    return `<div class="item"><div class="ico">${icon(r.title)}</div><div class="body" data-a="edit" data-id="${r.id}"><div class="t">${esc(disp(r.title))}</div><div class="m">${meta(r, ctx)}</div></div>
       <button class="switch ${r.enabled === false ? '' : 'on'}" data-a="toggle" data-id="${r.id}" aria-label="On or off"></button></div>`;
   }
   const right = ctx === 'now' ? `<button class="btn small" data-a="snooze" data-id="${r.id}" data-n="10">Snooze</button>` : '';
   return `<div class="item ${done ? 'isdone' : ''} ${ctx === 'now' ? 'now' : ''}"><button class="tick" data-a="${done ? 'undone' : 'done'}" data-id="${r.id}" aria-label="Done">${CHECK}</button>
-    <div class="body" data-a="edit" data-id="${r.id}"><div class="t">${icon(r.title) !== '🔔' ? icon(r.title) + ' ' : ''}${esc(r.title)}</div><div class="m">${meta(r, ctx)}</div></div>${right}</div>`;
+    <div class="body" data-a="${Meds.isMed(r) ? 'med-edit' : Care.isCare(r) ? 'care-edit' : 'edit'}" data-id="${r.id}"${Meds.isMed(r) ? ` data-g="${esc(r.rule.med.g)}"` : Care.isCare(r) ? ` data-g="${esc(r.rule.care.g)}"` : ''}><div class="t">${icon(r.title) !== '🔔' ? icon(r.title) + ' ' : ''}${esc(disp(r.title))}</div><div class="m">${meta(r, ctx)}</div></div>${right}</div>`;
 }
 function section(title, list, ctx, extra) {
   if (!list.length) return '';
@@ -102,7 +110,7 @@ function section(title, list, ctx, extra) {
 function nightCard(G) {
   if (Prefs.get().hideNight) return '';
   const all = Rem.all();
-  const missing = NIGHT.filter(([, , , , , re]) => !all.some(r => re.test(r.title)));
+  const missing = NIGHT.filter(([k, , , , , re]) => !all.some(r => re.test(r.title)) && !(k === 'meds' && Meds.has()) && !(k === 'skin' && Care.has('skin')));
   if (!missing.length) return '';
   return `<div class="sec">🌙 Your night routine<span class="grow"></span><button data-a="night-hide">Hide</button></div><div class="card pad">
     <p class="sub" style="margin:0 0 6px">Every night at these times you'll get a reminder on your phone. Change a time, then tap Add.</p>
@@ -111,17 +119,37 @@ function nightCard(G) {
       <input class="inp" type="time" id="night-${k}" value="${tm}"><button class="btn small primary" data-a="night-add" data-k="${k}">Add</button></div>`).join('')}
     ${missing.length > 1 ? '<button class="btn" style="width:100%;margin-top:10px" data-a="night-all">Add all ' + missing.length + '</button>' : ''}</div>`;
 }
+function medsCard() {
+  const s = Meds.summary(); if (!s) return '';
+  const nx = s.next;
+  const txt = s.total ? s.taken + ' of ' + s.total + ' taken today' : 'Nothing to take today';
+  const nt = nx ? ' · next: ' + esc(nx.r.rule.med.name) + ' ' + esc(t12(new Date(nx.at))) : (s.total && s.taken === s.total ? ' · all done ✓' : '');
+  return `<button class="medsum" data-a="tab" data-t="meds"><span class="ico">💊</span><span class="grow"><b>Meds</b><span class="sub">${txt}${nt}</span></span><span class="chev">›</span></button>`;
+}
+function careCard() {
+  const s = Care.summary(); if (!s) return '';
+  let txt = s.total ? s.done + ' of ' + s.total + ' done today' : 'Nothing today';
+  if (s.next) txt += ' · next: ' + esc(s.next.r.rule.care.name) + ' ' + esc(t12(new Date(s.next.d.at)));
+  else if (s.total && s.done === s.total) txt += ' · all done ✓';
+  if (s.wash) txt += ' · 🚿 ' + esc(whenText(Date.parse(s.wash.next_at), true));
+  return `<button class="medsum" data-a="tab" data-t="care"><span class="ico">🧴</span><span class="grow"><b>Skin & Hair</b><span class="sub">${txt}</span></span><span class="chev">›</span></button>`;
+}
 function render() {
   if ($('#app').classList.contains('hidden')) return;
   const h = new Date().getHours();
   $('#hello').textContent = h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
   $('#today').textContent = new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
+  $('#tabs').classList.remove('hidden');
+  $$('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.t === S.tab));
+  $('#fab').setAttribute('aria-label', S.tab === 'meds' ? 'Add a vitamin or medicine' : S.tab === 'care' ? 'Add a skincare or hair product' : 'New reminder');
+  if (S.tab === 'meds' || S.tab === 'care') { const y0 = window.scrollY; $('#view').innerHTML = S.tab === 'meds' ? Meds.html() : Care.html(); window.scrollTo(0, y0); fillBanner(); return; }
   const G = groups();
   const empty = !G.now.length && !G.today.length && !G.later.length && !G.notes.length && !G.routines.length;
   const y = window.scrollY;
   $('#view').innerHTML = `<div id="pushBanner"></div>
     <button class="capture" data-a="compose"><span class="plus">+</span>What do you need to remember?</button>
     ${section('Now', G.now, 'now')}
+    ${medsCard()}${careCard()}
     ${G.today.length ? section('Today', G.today, 'today') : (empty ? '' : '<div class="sec">Today</div><div class="card"><div class="empty">Nothing else today.</div></div>')}
     ${section('Coming up', G.later, 'later')}
     ${section('Notes', G.notes, 'notes')}
@@ -139,8 +167,8 @@ async function fillBanner() {
   $('#gearDot').classList.toggle('off', st !== 'on');
   const el = $('#pushBanner'); if (!el) return;
   let html = '';
-  if (st === 'ios-install') html = `<div class="banner"><b>Get pop-ups on your iPhone</b>Open this page in Safari → tap <b style="display:inline">Share</b> → <b style="display:inline">Add to Home Screen</b>. Then open Life System from your Home Screen.</div>`;
-  else if (st === 'denied') html = `<div class="banner warn"><b>Notifications are blocked</b>${Push.isIOS ? 'iPhone Settings → Notifications → Life System → Allow Notifications.' : 'Click the lock icon left of the address → Notifications → Allow, then reload.'}</div>`;
+  if (st === 'ios-install') html = `<div class="banner"><b>Get pop-ups on your iPhone</b>Open this page in Safari → tap <b style="display:inline">Share</b> → <b style="display:inline">Add to Home Screen</b>. Then open Routine Reminder from your Home Screen.</div>`;
+  else if (st === 'denied') html = `<div class="banner warn"><b>Notifications are blocked</b>${Push.isIOS ? 'iPhone Settings → Notifications → Routine Reminder → Allow Notifications.' : 'Click the lock icon left of the address → Notifications → Allow, then reload.'}</div>`;
   else if (st === 'off') html = `<div class="banner"><b>Turn on pop-ups for this device</b>So reminders appear on your screen even when the app is closed.<div style="margin-top:10px"><button class="btn primary small" data-a="pushon">Turn on notifications</button></div></div>`;
   else if (st === 'unsupported') html = `<div class="banner warn">This browser can't show notifications. Use the Home Screen app on iPhone, or Edge/Chrome on your laptop.</div>`;
   if ($('#pushBanner')) $('#pushBanner').innerHTML = html;
@@ -243,8 +271,17 @@ function refreshComposer() {
   else if (!r.next) prev = `<span>⏰</span><span><b>${esc(r.title || 'Reminder')}</b><br><span class="sub">When? Pick a time below.</span></span>`;
   else prev = `<span>${r.rule.kind === 'none' ? '🔔' : '🔁'}</span><span><b>${esc(r.title || 'Reminder')}</b><br><span class="sub">${esc(whenText(r.next))}${r.rule.kind !== 'none' ? ' · ' + esc(Sched.describe(r.rule)) : ''}${r.rule.nag ? ' · keeps reminding' : ''}</span></span>`;
   $('#c-prev').innerHTML = prev;
+  const mn = medName(r.title || c.text);
+  const ml = mn ? `<button type="button" class="btn small medlink" data-sa="tomeds">💊 Add “${esc(mn)}” in Meds instead — with food & time tips</button>` : '';
+  if (c._ml !== ml) { c._ml = ml; $('#c-medlink').innerHTML = ml; } // don't redraw under a tap
   $('#c-save').disabled = !c.text.trim() || (!r.next && !r.noTime);
   $('#c-save').textContent = r.noTime ? 'Save note' : 'Save reminder';
+}
+function medName(t) {
+  t = String(t || '').trim();
+  if (!t || /^(buy|order|get|pick up|refill|shop)\b/i.test(t) || !Meds.libOf(t)) return '';
+  t = t.replace(/^(take|have|drink)\s+(my\s+|the\s+)?/i, '').trim();
+  return t ? t[0].toUpperCase() + t.slice(1) : '';
 }
 function openComposer(text) {
   S.c = { text: text || '', when: null, rep: null, nag: false, nagTouched: false };
@@ -252,6 +289,7 @@ function openComposer(text) {
   openSheet(`<h3>New reminder<span class="grow"></span>${CLOSE}</h3>
     <form id="c-form" autocomplete="off"><input class="inp big" id="c-text" placeholder="What do you need to remember?" enterkeyhint="done" value="${esc(S.c.text)}"></form>
     <div class="preview" id="c-prev"></div>
+    <div id="c-medlink"></div>
     <div class="lbl">When</div><div class="chips" id="c-when">${WHEN.map(([v, l]) => `<button type="button" class="chip" data-v="${v}">${l}</button>`).join('')}</div>
     <div class="grid2 hidden" id="c-pick" style="margin-top:10px"><input class="inp" type="date" id="c-date" value="${tk}"><input class="inp" type="time" id="c-time" value="${hmStr(soon)}"></div>
     <div id="c-repwrap"><div class="lbl">Repeat</div><div class="chips" id="c-rep">${REP.map(([v, l]) => `<button type="button" class="chip" data-v="${v}">${l}</button>`).join('')}</div>
@@ -268,6 +306,7 @@ function openComposer(text) {
   box.onchange = e => { if (e.target.id === 'c-kind') syncCustom('c'); refreshComposer(); };
   box.onclick = e => {
     if (e.target.closest('[data-sa=close]')) return closeSheet();
+    if (e.target.closest('[data-sa=tomeds]')) { const n = medName(compose().title || S.c.text); closeSheet(); S.tab = 'meds'; render(); Meds.openForm({ name: n }); return; }
     const chip = e.target.closest('.chip');
     if (chip && chip.closest('#c-when')) { S.c.when = S.c.when === chip.dataset.v ? null : chip.dataset.v; return refreshComposer(); }
     if (chip && chip.closest('#c-rep')) { S.c.rep = S.c.rep === chip.dataset.v ? null : chip.dataset.v; if (S.c.rep === 'custom') syncCustom('c'); return refreshComposer(); }
@@ -370,7 +409,7 @@ function openSettings() {
     <div class="lbl">Account</div>
     <p class="sub" style="margin:0 0 10px">Signed in as <b>${esc(USER && USER.email || '')}</b></p>
     <div class="row wrap"><button class="btn small" data-sa="update">Check for update</button><button class="btn small danger" data-sa="signout">Sign out</button></div>
-    <p class="sub" style="margin-top:12px">Life System ${VERSION}</p>`);
+    <p class="sub" style="margin-top:12px">Routine Reminder ${VERSION}</p>`);
   fillSettingsPush();
   const box = $('#sheetBox');
   box.onchange = e => {
@@ -404,7 +443,7 @@ async function fillSettingsPush() {
     } catch (e) { html += `<div style="margin-top:8px"><span class="pill warn">Can’t reach the reminder service</span></div>`; }
   } else if (st === 'off') html = `<button class="btn primary small" data-a="pushon">Turn on for this device</button>`;
   else if (st === 'ios-install') html = 'Add the app to your Home Screen first (Safari → Share → Add to Home Screen), then open it from there.';
-  else if (st === 'denied') html = 'Blocked — allow notifications for Life System in your device settings.';
+  else if (st === 'denied') html = 'Blocked — allow notifications for Routine Reminder in your device settings.';
   else html = 'This browser can’t show notifications.';
   if ($('#set-push')) $('#set-push').innerHTML = html;
   try {
@@ -440,9 +479,11 @@ document.addEventListener('click', async e => {
   e.preventDefault();
   const a = el.dataset.a, id = el.dataset.id;
   try {
+    if (await Meds.handle(a, el)) return;
+    if (await Care.handle(a, el)) return;
     if (a === 'compose') openComposer();
     else if (a === 'edit') openEdit(id);
-    else if (a === 'done') { if (navigator.vibrate) navigator.vibrate(12); await Rem.done(id); toast('Done ✓', [{ label: 'Undo', fn: () => Rem.undone(id).catch(x => toast(errMsg(x))) }]); }
+    else if (a === 'done') { if (navigator.vibrate) navigator.vibrate(12); const rr = Rem.find(id), orig = rr && rr.rule && rr.rule.snoozeOf ? Rem.find(rr.rule.snoozeOf) : rr, wasMed = Meds.isMed(orig); await Rem.done(id); toast(wasMed ? 'Taken ✓' : 'Done ✓', [{ label: 'Undo', fn: () => Rem.undone(id).catch(x => toast(errMsg(x))) }]); }
     else if (a === 'undone') await Rem.undone(id);
     else if (a === 'snooze') { await Rem.snooze(id, +el.dataset.n || 10); toast('I’ll remind you again in ' + (el.dataset.n || 10) + ' min'); }
     else if (a === 'toggle') {
@@ -462,13 +503,14 @@ document.addEventListener('click', async e => {
     else if (a === 'pushon') { el.disabled = true; await Push.enable(); toast('Pop-ups are on for this device ✓', [{ label: 'Send a test', fn: pushTest }]); render(); }
   } catch (x) { toast(errMsg(x)); render(); }
 });
-$('#fab').onclick = () => openComposer();
+const addNew = () => S.tab === 'meds' ? Meds.openForm() : S.tab === 'care' ? Care.openForm() : openComposer();
+$('#fab').onclick = () => addNew();
 $('#gear').onclick = () => openSettings();
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape' && !$('#sheet').classList.contains('hidden')) return closeSheet();
   const a = document.activeElement;
   if (/^(INPUT|TEXTAREA|SELECT)$/.test(a && a.tagName) || !$('#sheet').classList.contains('hidden')) return;
-  if ((e.key === 'n' || e.key === 'N' || e.key === '+') && !e.ctrlKey && !e.metaKey && !$('#app').classList.contains('hidden')) { e.preventDefault(); openComposer(); }
+  if ((e.key === 'n' || e.key === 'N' || e.key === '+') && !e.ctrlKey && !e.metaKey && !$('#app').classList.contains('hidden')) { e.preventDefault(); addNew(); }
 });
 
 /* ---------- service worker & updates ---------- */
@@ -508,6 +550,7 @@ function startApp(user) {
     if (d || s) { history.replaceState(null, '', location.pathname); handleNotif(d ? 'done' : 'snooze', d || s); }
   });
   Push.refresh();
+  Promise.all([Meals.load(), Meds.loadPhotos()]).then(() => { if ($('#sheet').classList.contains('hidden')) render(); });
   render();
   setInterval(() => { if ($('#sheet').classList.contains('hidden') && document.visibilityState === 'visible') render(); }, 30000);
 }
