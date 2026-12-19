@@ -496,6 +496,7 @@ document.addEventListener('click', async e => {
     if (await Care.handle(a, el)) return;
     if (await Food.handle(a, el)) return;
     if (await Routine.handle(a, el)) return;
+    if (await Body.handle(a, el)) return;
     if (a === 'compose') openComposer();
     else if (a === 'edit') openEdit(id);
     else if (a === 'done') { if (navigator.vibrate) navigator.vibrate(12); const rr = Rem.find(id), orig = rr && rr.rule && rr.rule.snoozeOf ? Rem.find(rr.rule.snoozeOf) : rr, wasMed = Meds.isMed(orig); await Rem.done(id); toast(wasMed ? 'Taken ✓' : 'Done ✓', [{ label: 'Undo', fn: () => Rem.undone(id).catch(x => toast(errMsg(x))) }]); }
@@ -518,7 +519,7 @@ document.addEventListener('click', async e => {
     else if (a === 'pushon') { el.disabled = true; await Push.enable(); toast('Pop-ups are on for this device ✓', [{ label: 'Send a test', fn: pushTest }]); render(); }
   } catch (x) { toast(errMsg(x)); render(); }
 });
-const addNew = () => S.tab === 'meds' ? Meds.openForm() : S.tab === 'care' ? Care.openForm() : S.tab === 'food' ? Food.openAdd() : S.tab === 'routine' ? Routine.openItem(null) : openComposer();
+const addNew = () => S.tab === 'meds' ? Meds.openForm() : S.tab === 'care' ? Care.openForm() : S.tab === 'food' ? (Food.F.sub === 'body' ? Body.openMeasure() : Food.F.sub === 'recipes' ? Import.openChooser() : Food.openAdd()) : S.tab === 'routine' ? Routine.openItem(null) : openComposer();
 $('#fab').onclick = () => addNew();
 $('#gear').onclick = () => openSettings();
 document.addEventListener('keydown', e => {
@@ -556,7 +557,7 @@ if ('serviceWorker' in navigator) {
 $('#update').onclick = () => { if (swReg && swReg.waiting) swReg.waiting.postMessage('skip'); else location.reload(); };
 
 /* ---------- boot ---------- */
-const docPaths = () => { const m = todayKey().slice(0, 7), pm = addDays(todayKey().slice(0, 8) + '01', -1).slice(0, 7); return ['food-settings', 'foods', 'recipes', 'plan', 'grocery', 'routine', 'food:' + m, 'food:' + pm, 'checks:' + m, 'checks:' + pm]; };
+const docPaths = () => { const m = todayKey().slice(0, 7), pm = addDays(todayKey().slice(0, 8) + '01', -1).slice(0, 7); return ['food-settings', 'foods', 'recipes', 'plan', 'grocery', 'routine', 'body', 'food:' + m, 'food:' + pm, 'checks:' + m, 'checks:' + pm]; };
 async function loadDocs() {
   const ok = await Docs.load(docPaths());
   const fs = Docs.get('food-settings', {});

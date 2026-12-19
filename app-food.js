@@ -218,7 +218,10 @@ const Ingr = (() => {
     if (!unit) { const tu = name.match(/\s(cloves?|slices?|pieces?|fillets?|cups?|tbsp|tsp)$/i); if (tu) { unit = tu[1].toLowerCase(); name = name.slice(0, -tu[0].length).trim(); } }
     if ((juice || /juice of|squeezed/i.test(rest)) && /lemon|lime/i.test(rest)) name = 'lemon juice';
     const food = match(name || rest);
-    const g = food ? grams(food, q, unit) : null;
+    let g = food ? grams(food, q, unit) : null;
+    const pg = /\((?:about\s*|approx\.?\s*|~\s*)?(\d+(?:[.,]\d+)?)\s*(?:g|grams?|ml)\)|,\s*(\d+(?:[.,]\d+)?)\s*(?:g|grams?)\b/i.exec(raw);
+    if (food && pg && !/^(g|gr|gram|grams|kg|ml)$/i.test(unit || '')) g = parseFloat((pg[1] || pg[2]).replace(',', '.'));
+    if (food && g == null && food.cat === 'Spices') g = 0.5;
     return { text: raw, q, unit, name, fid: food ? food.id : null, g: g != null ? Math.round(g * 10) / 10 : null };
   }
   function match(name) {
@@ -334,7 +337,7 @@ const Food = (() => {
   const pct = (v, t) => Math.max(0, Math.min(100, t ? v / t * 100 : 0));
   function bar(v, t, cls) { return `<div class="nbar ${cls || ''}"><i style="width:${pct(v, t).toFixed(1)}%"></i></div>`; }
   function subTabs() {
-    return `<div class="segtabs">${[['today', 'Today'], ['plan', 'Plan'], ['recipes', 'Recipes'], ['grocery', 'Grocery']].map(([k, l]) => `<button data-a="f-sub" data-s="${k}" class="${F.sub === k ? 'on' : ''}">${l}${k === 'grocery' && Grocery.items().filter(x => !x.done).length ? ' <span class="cnt">' + Grocery.items().filter(x => !x.done).length + '</span>' : ''}</button>`).join('')}</div>`;
+    return `<div class="segtabs">${[['today', 'Today'], ['plan', 'Plan'], ['recipes', 'Recipes'], ['grocery', 'Grocery'], ['body', 'Body']].map(([k, l]) => `<button data-a="f-sub" data-s="${k}" class="${F.sub === k ? 'on' : ''}">${l}${k === 'grocery' && Grocery.items().filter(x => !x.done).length ? ' <span class="cnt">' + Grocery.items().filter(x => !x.done).length + '</span>' : ''}</button>`).join('')}</div>`;
   }
   /* ----- today ----- */
   function entryRow(e) {
@@ -398,9 +401,10 @@ const Food = (() => {
   function recipesHTML() {
     const L = Recipes.all().sort((a, b) => a.name.localeCompare(b.name));
     return `${subTabs()}
-      <button class="capture" data-a="f-rnew"><span class="plus">+</span>New recipe — paste or type it</button>
+      <div class="addrow"><label class="addbig" for="f-rfile"><span>📷</span>From a picture</label><button class="addbig" data-a="f-rlink"><span>🔗</span>From a link</button><button class="addbig" data-a="f-rnew"><span>✏️</span>Type it</button></div>
+      <input type="file" id="f-rfile" accept="image/*" multiple class="visually-hidden">
       ${L.length ? `<div class="card">${L.map(r => { const pp = Recipes.perPortion(r); return `<div class="item"><div class="ico">${{ b: '☀️', l: '🍽️', d: '🌙', s: '🍎', x: '🥤' }[r.meal] || '🍲'}</div><div class="body" data-a="f-recipe" data-id="${r.id}"><div class="t">${esc(r.name)}</div><div class="m">${Math.round(pp.kcal)} kcal · P ${Math.round(pp.p)} · F ${Math.round(pp.f)} · C ${Math.round(pp.c)} g per portion · ${r.serves || 1} portion${(r.serves || 1) > 1 ? 's' : ''}</div></div></div>`; }).join('')}</div>` : '<div class="card"><div class="empty">No recipes yet.</div></div>'}
-      <p class="sub disclaimer">Recipe on a photo? On iPhone open the photo, press and hold on the text, tap <b>Select All</b> → <b>Copy</b>, then paste it into a new recipe.</p>`;
+      <p class="sub disclaimer"><b>From a picture</b> reads WeRise screenshots, Instagram captions or a photo of a recipe — choose several screenshots if the recipe is longer than one screen. <b>From a link</b> works with Instagram posts and recipe websites.</p>`;
   }
   /* ----- grocery ----- */
   function groceryHTML() {
@@ -414,7 +418,7 @@ const Food = (() => {
       ${L.length ? '<div class="row wrap" style="gap:8px;margin-top:6px"><button class="btn" data-a="f-gcopy">📋 Copy / share list</button><button class="btn" data-a="f-gclear">Clear ticked</button></div>' : ''}`;
   }
   function html() {
-    return F.sub === 'plan' ? planHTML() : F.sub === 'recipes' ? recipesHTML() : F.sub === 'grocery' ? groceryHTML() : todayHTML();
+    return F.sub === 'plan' ? planHTML() : F.sub === 'recipes' ? recipesHTML() : F.sub === 'grocery' ? groceryHTML() : F.sub === 'body' ? Body.html(subTabs()) : todayHTML();
   }
 
   /* ---------- add food ---------- */
@@ -620,7 +624,7 @@ const Food = (() => {
     openSheet(`<h3>${esc(r.name)}<span class="grow"></span>${CLOSE}</h3><div id="rv"></div>`);
     const draw = () => {
       const pp = Recipes.perPortion(r), serves = +r.serves || 1, portions = Math.round(serves * R.scale * 100) / 100;
-      $('#rv').innerHTML = `<div class="sub" style="margin:-6px 0 10px">${serves} portion${serves > 1 ? 's' : ''} · per portion: <b>${Math.round(pp.kcal)} kcal</b> · P ${Math.round(pp.p)} g · F ${Math.round(pp.f)} g · C ${Math.round(pp.c)} g</div>
+      $('#rv').innerHTML = `${(r.imgs || []).length ? '<div class="thumbs" id="rv-imgs"></div>' : ''}<div class="sub" style="margin:-6px 0 10px">${serves} portion${serves > 1 ? 's' : ''} · per portion: <b>${Math.round(pp.kcal)} kcal</b> · P ${Math.round(pp.p)} g · F ${Math.round(pp.f)} g · C ${Math.round(pp.c)} g</div>
         <div class="lbl">Make it</div><div class="chips">${[1, 2, 3].map(x => `<button type="button" class="chip ${R.scale === x ? 'on' : ''}" data-x="${x}">×${x} · ${serves * x} portions</button>`).join('')}</div><div class="row" style="gap:8px;margin-top:8px"><label class="sub" for="rv-port">Or make</label><input class="inp" id="rv-port" type="number" min="1" step="1" inputmode="numeric" style="width:90px" value="${portions}"><span class="sub">portions</span></div>
         <div class="lbl">Ingredients ${R.scale !== 1 ? '<span class="sub" style="font-weight:500">for ' + portions + ' portions</span>' : ''}</div>
         <div class="card">${(r.ingr || []).map(i => { const f = i.fid && Foods.byId(i.fid), g = (i.g || 0) * R.scale; return `<div class="item"><div class="body"><div class="t">${esc(f ? f.name : (i.name || i.text))}</div><div class="m">${esc(i.text)}</div></div><div class="kc">${g ? Math.round(g * 10) / 10 + ' g' : '—'}${f && g ? '<small>' + esc(approxCount(f, g)) + '</small>' : ''}</div></div>`; }).join('') || '<div class="empty">No ingredients.</div>'}</div>
@@ -628,11 +632,14 @@ const Food = (() => {
         ${r.notes ? `<p class="sub">${esc(r.notes)}</p>` : ''}
         <div class="card pad" style="margin-top:12px"><div class="lbl" style="margin-top:0">Per portion</div>${nutTable(pp)}</div>
         <div class="row wrap" style="gap:8px;margin-top:12px">
-          <button class="btn primary" data-sa="rv-grocery">🛒 Add to grocery list</button>
+          <button class="btn primary" data-sa="rv-cook">👩‍🍳 Show me how — step by step</button>
+          <button class="btn" data-sa="rv-grocery">🛒 Add to grocery list</button>
           <button class="btn" data-sa="rv-log">＋ Log 1 portion</button>
-          <a class="btn" href="https://www.youtube.com/results?search_query=${encodeURIComponent(r.name + ' recipe')}" target="_blank" rel="noopener">▶ Watch on YouTube</a>
+          <a class="btn" href="https://www.youtube.com/results?search_query=${encodeURIComponent(r.name + ' recipe')}" target="_blank" rel="noopener">▶ YouTube</a>
+          ${r.src ? `<a class="btn" href="${esc(r.src)}" target="_blank" rel="noopener">${RecipeLink.isIG(r.src) ? '📸 Instagram post' : '🔗 Recipe page'}</a>` : ''}
           <button class="btn" data-sa="rv-edit">✏️ Edit</button></div>
         <p class="sub disclaimer">Want an animated how-to video of this recipe? Send it to Claude in your chat.</p>`;
+      if ((r.imgs || []).length) RecipeImg.get(r.imgs).then(im => { const el = $('#rv-imgs'); if (el && im.length) el.innerHTML = im.map((src, k) => `<button type="button" class="thumb md" data-img="${k}"><img src="${src}" alt="Recipe picture ${k + 1}"></button>`).join(''); });
     };
     draw();
     $('#sheetBox').onchange = e => { if (e.target.id === 'rv-port') { const v = parseFloat(e.target.value); if (v > 0) { R.scale = v / (+r.serves || 1); draw(); } } };
@@ -640,16 +647,24 @@ const Food = (() => {
       if (e.target.closest('[data-sa=close]')) return closeSheet();
       const x = e.target.closest('[data-x]');
       if (x) { R.scale = +x.dataset.x; return draw(); }
+      const im = e.target.closest('[data-img]'); if (im) { RecipeImg.get(r.imgs || []).then(L => { const k = +im.dataset.img; if (L[k]) viewPhoto(L[k], r.name, L.length > 1 ? (k + 1) + ' of ' + L.length : ''); }); return; }
       const a = e.target.closest('[data-sa]'); if (!a) return;
+      if (a.dataset.sa === 'rv-cook') { closeSheet(); Cook.open(r.id, R.scale); return; }
       if (a.dataset.sa === 'rv-grocery') { addRecipeToGrocery(r, R.scale); toast('Added ' + (r.ingr || []).length + ' items to your grocery list', [{ label: 'Open', fn: () => { closeSheet(); F.sub = 'grocery'; render(); } }]); }
       if (a.dataset.sa === 'rv-log') { openAdd(r.meal && r.meal !== 'x' ? r.meal : guessMeal()); A.pick = { recipe: r }; A.port = 1; drawAmount(); }
       if (a.dataset.sa === 'rv-edit') openEditor(r.id);
     };
   }
-  function openEditor(id) {
+  function openEditor(id, pre) {
     const r0 = id ? Recipes.get(id) : null;
-    const E = { id: r0 ? r0.id : null, name: r0 ? r0.name : '', serves: r0 ? r0.serves || 1 : 2, meal: r0 ? r0.meal || 'l' : 'l', ingr: r0 ? JSON.parse(JSON.stringify(r0.ingr || [])) : [], steps: r0 ? (r0.steps || []).join('\n') : '', notes: r0 ? r0.notes || '' : '' };
-    openSheet(`<h3>${r0 ? 'Edit recipe' : 'New recipe'}<span class="grow"></span>${CLOSE}</h3>
+    const E = { id: r0 ? r0.id : null, name: r0 ? r0.name : '', serves: r0 ? r0.serves || 1 : 2, meal: r0 ? r0.meal || 'l' : 'l', ingr: r0 ? JSON.parse(JSON.stringify(r0.ingr || [])) : [], steps: r0 ? (r0.steps || []).join('\n') : '', notes: r0 ? r0.notes || '' : '', imgs: [], src: '', img: '' };
+    if (pre) {
+      Object.assign(E, { name: pre.name || '', serves: pre.serves || 2, steps: (pre.steps || []).join('\n'), notes: pre.notes || '', imgs: (pre.imgs || []).filter(Boolean), src: pre.src || '', img: pre.img || '' });
+      E.meal = /\b(oat|porridge|pancake|waffle|smoothie|chia|granola|muffin|toast|omelet|omelette|egg|breakfast|overnight|yog(h)?urt bowl)/i.test(E.name) ? 'b' : /\b(shot|juice|tea|latte|drink)\b/i.test(E.name) ? 'x' : /\b(snack|bites|bar|balls?)\b/i.test(E.name) ? 's' : 'l';
+      for (const l of pre.lines || []) { const p = Ingr.parse(l); if (p) { const f = p.fid && Foods.byId(p.fid); E.ingr.push({ text: p.text, name: p.name, q: p.q, unit: p.unit, fid: p.fid, g: p.g, n100: f ? f.n : null }); } }
+    }
+    openSheet(`<h3>${r0 ? 'Edit recipe' : pre ? 'Check your recipe' : 'New recipe'}<span class="grow"></span>${CLOSE}</h3>
+      ${pre ? `<div class="banner" style="margin:0 0 12px"><b>${pre.from === 'link' ? 'Read from the link' : pre.from === 'picture' ? 'Read from your picture' : 'Read from your text'}</b>Check each ingredient and its grams — fix anything that’s wrong, or tap <span style="font-weight:700">Choose the food</span> for lines marked <span class="pill bad">?</span>.</div>${E.imgs.length ? `<div class="thumbs">${E.imgs.map(s => `<span class="thumb md"><img src="${s}" alt=""></span>`).join('')}</div>` : ''}${E.src ? `<p class="sub" style="margin:0 0 10px">Link kept with the recipe: <a href="${esc(E.src)}" target="_blank" rel="noopener">${esc(E.src.replace(/^https?:\/\/(www\.)?/, '').slice(0, 48))}</a></p>` : ''}` : ''}
       <div class="field"><label for="re-name">Name</label><input class="inp" id="re-name" value="${esc(E.name)}" placeholder="e.g. Chicken & sweet potato bowl" autocomplete="off"></div>
       <div class="grid2"><div class="field"><label for="re-serves">Makes (portions)</label><input class="inp" id="re-serves" type="number" min="1" inputmode="numeric" value="${E.serves}"></div>
         <div class="field"><label>Meal</label><div class="chips" id="re-meal"></div></div></div>
@@ -659,7 +674,7 @@ const Food = (() => {
       <div class="field"><label for="re-steps">Method — one step per line (optional)</label><textarea class="inp" id="re-steps" rows="4">${esc(E.steps)}</textarea></div>
       <div class="field"><label for="re-notes">Notes (optional)</label><input class="inp" id="re-notes" value="${esc(E.notes)}" autocomplete="off"></div>
       <div class="preview" id="re-prev"></div>
-      <div class="row" style="margin-top:12px">${r0 ? '<button class="btn danger" data-sa="re-del">Delete</button>' : ''}<span class="grow"></span><button class="btn primary" data-sa="re-save">Save recipe</button></div>`);
+      <div class="row wrap" style="margin-top:12px;gap:8px">${r0 ? '<button class="btn danger" data-sa="re-del">Delete</button>' : ''}<span class="grow"></span>${r0 ? '' : '<button class="btn" data-sa="re-save" data-g="1">Save + grocery list</button>'}<button class="btn primary" data-sa="re-save">Save recipe</button></div>`);
     const drawMealChips = () => { $('#re-meal').innerHTML = MEALS.map(([k, l]) => `<button type="button" class="chip ${E.meal === k ? 'on' : ''}" data-rm="${k}">${l}</button>`).join(''); };
     const drawIngr = () => {
       $('#re-ingr').innerHTML = E.ingr.length ? `<div class="card ingr">${E.ingr.map((i, n) => { const f = i.fid && Foods.byId(i.fid), kc = f && i.g ? Nut.scale(f.n, i.g).kcal : 0; return `<div class="item"><div class="body"><div class="t">${f ? esc(f.name) : '<span class="pill bad">?</span> ' + esc(i.name || i.text)}</div><div class="m">${esc(i.text)}${kc ? ' · ' + Math.round(kc) + ' kcal' : ''}</div><button type="button" class="linkbtn" data-ri="${n}" data-act="pick">${f ? 'Change food' : 'Choose the food'}</button></div><input class="inp gin" type="number" min="0" step="1" inputmode="decimal" data-rg="${n}" value="${i.g != null ? i.g : ''}" placeholder="g" aria-label="grams"><button type="button" class="icon-btn" data-ri="${n}" data-act="rm" aria-label="Remove">×</button></div>`; }).join('')}</div>` : '';
@@ -690,12 +705,19 @@ const Food = (() => {
         for (const l of lines) { const p = Ingr.parse(l); if (p) { const f = p.fid && Foods.byId(p.fid); E.ingr.push({ text: p.text, name: p.name, q: p.q, unit: p.unit, fid: p.fid, g: p.g, n100: f ? f.n : null }); } }
         $('#re-paste').value = ''; return drawIngr();
       }
-      if (a.dataset.sa === 're-del') { Recipes.remove(E.id); closeSheet(); toast('Recipe deleted'); return; }
+      if (a.dataset.sa === 're-del') { const imgs = (r0 && r0.imgs) || []; Recipes.remove(E.id); if (imgs.length) RecipeImg.remove(imgs); closeSheet(); toast('Recipe deleted'); return; }
       if (a.dataset.sa === 're-save') {
         if (!E.name.trim()) return toast('Give the recipe a name.');
         if (!E.ingr.length) return toast('Add at least one ingredient.');
         for (const i of E.ingr) { const f = i.fid && Foods.byId(i.fid); if (f) i.n100 = f.n; }
-        const nid = Recipes.save({ id: E.id, name: E.name.trim(), serves: E.serves, meal: E.meal, ingr: E.ingr, steps: E.steps.split(/\n+/).map(s => s.replace(/^\s*(\d+[.)]|step \d+:?)\s*/i, '').trim()).filter(Boolean), notes: E.notes.trim() });
+        const rid = E.id || 'r' + uid(), rec = { id: rid, name: E.name.trim(), serves: E.serves, meal: E.meal, ingr: E.ingr, steps: E.steps.split(/\n+/).map(s => s.replace(/^\s*(\d+[.)]|step \d+:?)\s*/i, '').trim()).filter(Boolean), notes: E.notes.trim() };
+        if (E.src) rec.src = E.src;
+        if (E.img && !RecipeLink.isIG(E.src)) rec.img = E.img;
+        if (E.imgs.length) rec.imgs = E.imgs.map((_, k) => 'rimg:' + rid + ':' + k);
+        const nid = Recipes.save(rec);
+        E.imgs.forEach((d, k) => RecipeImg.save('rimg:' + rid + ':' + k, d).catch(() => toast('The picture couldn’t be saved to your account — check your connection.')));
+        const r = Recipes.get(nid);
+        if (a.dataset.g) { addRecipeToGrocery(r, 1); toast('Saved and added ' + (r.ingr || []).length + ' items to your grocery list', [{ label: 'Open', fn: () => { closeSheet(); F.sub = 'grocery'; render(); } }]); }
         closeSheet(); F.sub = 'recipes'; render(); openRecipe(nid);
       }
     };
@@ -804,6 +826,8 @@ const Food = (() => {
     if (a === 'f-allnut') { openAllNut(); return true; }
     if (a === 'f-targets') { openTargets(); return true; }
     if (a === 'f-rnew') { openEditor(null); return true; }
+    if (a === 'f-rlink') { Import.openLink(); return true; }
+    if (a === 'f-cook') { Cook.open(el.dataset.id); return true; }
     if (a === 'f-recipe') { openRecipe(el.dataset.id); return true; }
     if (a === 'f-plan-pick') { openPlanPick(el.dataset.k); return true; }
     if (a === 'f-plan-rm') { const P = planGet(); P[el.dataset.k] = P[el.dataset.k].filter(x => x !== el.dataset.id); Docs.set('plan', P); return true; }
@@ -823,5 +847,6 @@ const Food = (() => {
     const d = todayKey(), T = Log.totals(d), tg = FoodCfg.targets();
     return { kcal: T.kcal, target: tg.kcal, p: T.p, pT: tg.p, n: Log.entries(d).length };
   }
-  return { html, handle, summary, openAdd, todaysPlan, F };
+  function pickRecipe(id) { const r = Recipes.get(id); if (!r || !$('#fa-body')) return; A.pick = { recipe: r }; A.port = 1; drawAmount(); }
+  return { html, handle, summary, openAdd, openEditor, openRecipe, pickRecipe, todaysPlan, F };
 })();

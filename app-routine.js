@@ -160,9 +160,9 @@ const Routine = (() => {
   }
 
   /* ----- add / edit one item ----- */
-  function openItem(id) {
+  function openItem(id, preset) {
     const r = id ? Rem.find(id) : null;
-    const E = r ? { t: r.title, note: r.note || '', at: r.rule.at, end: r.rule.routine.end || '', days: (r.rule.days || ALL).slice(), on: r.enabled !== false } : { t: '', note: '', at: '12:00', end: '', days: [R.wd == null ? wdToday() : R.wd], on: true };
+    const E = r ? { t: r.title, note: r.note || '', at: r.rule.at, end: r.rule.routine.end || '', days: (r.rule.days || ALL).slice(), on: r.enabled !== false } : Object.assign({ t: '', note: '', at: '12:00', end: '', days: [R.wd == null ? wdToday() : R.wd], on: true }, preset || {});
     openSheet(`<h3>${r ? 'Edit' : 'Add to your routine'}<span class="grow"></span>${CLOSE}</h3>
       <div class="field"><label for="ri-t">What</label><input class="inp" id="ri-t" value="${esc(E.t)}" placeholder="e.g. 🚶 Evening walk" autocomplete="off"></div>
       <div class="grid2"><div class="field"><label for="ri-at">Time</label><input class="inp" id="ri-at" type="time" value="${esc(E.at)}"></div><div class="field"><label for="ri-end">Until (optional)</label><input class="inp" id="ri-end" type="time" value="${esc(E.end)}"></div></div>
@@ -191,7 +191,7 @@ const Routine = (() => {
           if (!end) delete rule.routine.end;
           delete rule.lastDone; delete rule.skipped;
           await Rem.update(r.id, { title: t, note: note || null, rule, enabled: E.on, next_at: iso(Sched.first(rule, Date.now())) });
-        } else await addItem({ t, note, at, end, days: E.days.slice().sort(), on: E.on });
+        } else await addItem({ k: E.k, t, note, at, end, days: E.days.slice().sort(), on: E.on });
         closeSheet(); toast(r ? 'Saved' : 'Added to your routine');
       } catch (x) { a.disabled = false; toast(errMsg(x)); }
     };

@@ -10,9 +10,9 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" id="sbar">
 <meta name="apple-mobile-web-app-title" content="Routine Reminder">
-<link rel="manifest" href="manifest.webmanifest?v=3.0.0">
-<link rel="icon" href="icon-192.png?v=3.0.0">
-<link rel="apple-touch-icon" href="apple-touch-icon.png?v=3.0.0">
+<link rel="manifest" href="manifest.webmanifest?v=3.1.0">
+<link rel="icon" href="icon-192.png?v=3.1.0">
+<link rel="apple-touch-icon" href="apple-touch-icon.png?v=3.1.0">
 <script>try{var t=JSON.parse(localStorage.getItem('ls-prefs')||'{}').theme||'midnight';document.documentElement.dataset.theme=t;document.getElementById('sbar').setAttribute('content',(t==='midnight'||t==='gold')?'black-translucent':'default');}catch(e){}</script>
 <style>
 @font-face{font-family:Inter;font-weight:400;font-display:swap;src:url(inter-latin-400-normal.woff2) format('woff2')}
@@ -173,8 +173,8 @@ header .grow{flex:1}
 .icon-btn:disabled{opacity:.35;cursor:default}
 .linkbtn{border:0;background:none;color:var(--primary);font-weight:600;font-size:13.5px;padding:4px 0;cursor:pointer}
 /* food */
-.segtabs{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;background:var(--chip);border:1px solid var(--line);border-radius:14px;padding:4px;margin:0 0 14px}
-.segtabs button{border:0;background:transparent;border-radius:10px;padding:9px 2px;font-weight:600;font-size:14px;cursor:pointer;color:var(--muted);white-space:nowrap}
+.segtabs{display:grid;grid-template-columns:repeat(5,1fr);gap:3px;background:var(--chip);border:1px solid var(--line);border-radius:14px;padding:4px;margin:0 0 14px}
+.segtabs button{border:0;background:transparent;border-radius:10px;padding:9px 1px;font-weight:600;font-size:13.5px;cursor:pointer;color:var(--muted);white-space:nowrap}
 .segtabs button.on{background:var(--surface);color:var(--text);box-shadow:0 1px 3px rgba(0,0,0,.12)}
 .segtabs .cnt{background:var(--primary);color:var(--primary-ink);border-radius:999px;padding:0 6px;font-size:11px;margin-left:2px}
 .daynav{display:flex;align-items:center;justify-content:space-between;margin:0 0 12px}
@@ -225,13 +225,106 @@ header .grow{flex:1}
 .item.su .cb{width:20px;height:20px;flex:0 0 20px;margin-top:2px;accent-color:var(--primary)}
 .item.su .tm{width:128px;flex:0 0 128px;padding:8px}
 .days7.mini{margin-top:6px;gap:4px}.days7.mini button{width:30px;height:28px;font-size:12px;border-radius:8px}
+/* recipes in */
+.addrow{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:0 0 14px}
+.addbig{display:flex;flex-direction:column;align-items:center;gap:4px;border:1px dashed color-mix(in srgb,var(--primary) 55%,var(--line));background:var(--soft);color:var(--text);border-radius:16px;padding:14px 6px;font-weight:600;font-size:14px;cursor:pointer;text-align:center}
+.addbig span{font-size:24px}
+.pickrow{display:flex;flex-direction:column;gap:10px}
+.pickbtn{display:grid;grid-template-columns:40px 1fr;grid-template-rows:auto auto;column-gap:10px;align-items:center;text-align:left;border:1px solid var(--line);background:var(--surface2);color:var(--text);border-radius:16px;padding:14px;cursor:pointer;width:100%;margin-bottom:10px}
+.pickbtn span{grid-row:1/3;font-size:26px;text-align:center}.pickbtn b{font-size:16px}.pickbtn small{color:var(--muted);font-size:13px}
+.thumbs{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 12px}
+.thumb.md{flex:0 0 72px;width:72px;height:110px;border-radius:12px;display:inline-block}
+.fullimg{width:100%;border-radius:12px;border:1px solid var(--line);margin:0 0 10px;display:block}
+/* body */
+.me{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.mecol{cursor:pointer;border-radius:12px;padding:2px 4px}
+.big2{font-size:22px;font-weight:700;line-height:1.25}
+.addv{color:var(--primary);font-size:17px}
+.chg{font-size:12.5px;color:var(--muted);font-weight:600;letter-spacing:0;text-transform:none}.chg small{font-weight:500}
+.sec .chg{margin-left:6px}
+.ratio{padding:6px 0;border-bottom:1px dashed var(--line)}.ratio:last-of-type{border-bottom:0}
+.ratio .big2{font-size:19px;margin-left:6px}
+ol.how{margin:6px 0 12px;padding-left:22px;font-size:15px;line-height:1.45}ol.how li{margin:5px 0}
+.figcard{padding:10px 6px}
+.bfig{display:block;width:100%;max-width:360px;margin:0 auto;touch-action:manipulation}
+.figwrap{background:var(--surface2);border:1px solid var(--line);border-radius:16px;padding:8px;margin:0 0 12px}
+.figwrap .bfig{max-height:300px}.figwrap.small .bfig{max-height:220px}
+.bfig-b path,.bfig-b rect,.bfig-b ellipse{fill:color-mix(in srgb,var(--text) 15%,var(--surface2))}
+.bfig-b .h{fill:color-mix(in srgb,var(--text) 32%,var(--surface2))}
+.bfig-b .ln{fill:none;stroke:color-mix(in srgb,var(--text) 30%,transparent);stroke-width:1.2;vector-effect:non-scaling-stroke}
+.bfig-b .nv{fill:color-mix(in srgb,var(--text) 35%,transparent)}
+.tape{cursor:pointer}
+.tape .back{fill:none;stroke:var(--primary);stroke-width:1.4;stroke-dasharray:3 3;opacity:.55;vector-effect:non-scaling-stroke}
+.tape .front{fill:none;stroke:var(--primary);stroke-width:2.6;stroke-linecap:round;vector-effect:non-scaling-stroke}
+.tape .hit{fill:transparent;stroke:none}
+.tape.sel .front{stroke-width:4;filter:drop-shadow(0 0 3px color-mix(in srgb,var(--primary) 70%,transparent))}
+.tape.sel .back{stroke-width:2;opacity:.8}
+.lab{cursor:pointer}
+.lab .lt{font-size:11.5px;font-weight:700;fill:var(--text)}.lab .lv{font-size:10.5px;fill:var(--muted)}
+.lab .lead{fill:none;stroke:color-mix(in srgb,var(--text) 28%,transparent);stroke-width:1;vector-effect:non-scaling-stroke}
+.bfig .mk{fill:var(--warn,#E8A23C)}
+.bfig .ml{fill:var(--text);font-weight:600}
+.bfig .br{fill:none;stroke:var(--warn,#E8A23C);stroke-width:1.5;vector-effect:non-scaling-stroke}
+.bfig .book{fill:var(--muted)}.bfig .arrow{fill:none;stroke:var(--primary);stroke-width:2;vector-effect:non-scaling-stroke}
+.bfig .wall{stroke:var(--line);stroke-width:2;vector-effect:non-scaling-stroke}
+.bfig .scale{fill:var(--muted)}.bfig .scale2{fill:var(--primary)}
+.bchart{display:block;width:100%}
+.bchart .gl{stroke:var(--line);stroke-width:1;vector-effect:non-scaling-stroke}
+.bchart .gt{font-size:10px;fill:var(--muted)}
+.bchart .ln2{fill:none;stroke:var(--primary);stroke-width:2.5;stroke-linejoin:round;vector-effect:non-scaling-stroke}
+.bchart .dt{fill:var(--primary)}
+.item .chev{font-size:22px;color:var(--muted);margin-left:2px}
+/* cook mode */
+.cook{position:fixed;inset:0;z-index:80;background:var(--bg);color:var(--text);display:flex;justify-content:center}
+.ckbox{width:100%;max-width:640px;display:flex;flex-direction:column;height:100%}
+.cktop{display:flex;align-items:center;gap:10px;padding:calc(10px + var(--safe-t)) 14px 10px;border-bottom:1px solid var(--line)}
+.ckdots{display:flex;gap:4px;flex-wrap:wrap;max-width:40%;justify-content:flex-end}.ckdots i{width:7px;height:7px;border-radius:50%;background:var(--line)}.ckdots i.past{background:color-mix(in srgb,var(--primary) 45%,var(--line))}.ckdots i.on{background:var(--primary);width:18px;border-radius:4px}
+.ckbody{flex:1;overflow:auto;padding:16px 16px 20px;-webkit-overflow-scrolling:touch}
+.cknav{display:flex;gap:10px;padding:12px 16px calc(12px + var(--safe-b));border-top:1px solid var(--line);background:var(--surface)}
+.cknav .btn{min-width:120px;min-height:50px;font-size:16px}
+.ckstage{text-align:center;margin:4px 0 10px}
+.ckstage h2{margin:6px 0 0;font-size:22px}
+.anim{position:relative;width:150px;height:130px;margin:0 auto;display:flex;align-items:center;justify-content:center;border-radius:50%;background:radial-gradient(circle,var(--soft) 0%,transparent 70%)}
+.anim .em{font-size:74px;line-height:1;display:inline-block}
+.cknum{font-weight:700;color:var(--primary);font-size:14px;margin-top:4px;text-transform:uppercase;letter-spacing:.04em}
+.ckstep{font-size:22px;line-height:1.45;font-weight:500;margin:8px 2px 14px}
+.ckuse{display:flex;flex-wrap:wrap;gap:6px}.ckuse .chip{cursor:default}
+.ckingr .item{cursor:pointer}.ckingr .cb{width:22px;height:22px;flex:0 0 22px;accent-color:var(--primary)}
+.ckingr .item:has(.cb:checked) .body{opacity:.45;text-decoration:line-through}
+.ckscale{margin:4px 0 12px;justify-content:center}
+.cktimers{display:flex;flex-direction:column;gap:8px;margin:0 0 12px}
+.cktimer{display:flex;align-items:center;gap:10px;background:var(--soft);border:1px solid var(--line);border-radius:14px;padding:8px 12px}
+.cktimer b{font-size:22px;font-variant-numeric:tabular-nums}.cktimer .sub{flex:1;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.cktimer.ring{background:var(--warn-bg,#fff3d6);border-color:var(--warn,#E8A23C);animation:ring 1s infinite}
+@keyframes ring{50%{transform:scale(1.02)}}
+.a-chop .em{animation:chop .6s ease-in-out infinite;transform-origin:80% 80%}
+@keyframes chop{0%,100%{transform:rotate(-8deg) translateY(-6px)}50%{transform:rotate(14deg) translateY(6px)}}
+.a-fry .em{animation:shake .5s ease-in-out infinite}
+@keyframes shake{0%,100%{transform:translateX(-5px) rotate(-3deg)}50%{transform:translateX(5px) rotate(3deg)}}
+.a-stir .em,.a-season .em{animation:stir 1.4s linear infinite}
+@keyframes stir{0%{transform:rotate(-10deg)}25%{transform:rotate(10deg) translateX(6px)}50%{transform:rotate(-6deg) translateY(4px)}75%{transform:rotate(8deg) translateX(-6px)}100%{transform:rotate(-10deg)}}
+.a-blend .em{animation:spin 1s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.a-bake .em{animation:pulse 1.6s ease-in-out infinite}
+@keyframes pulse{50%{transform:scale(1.12)}}
+.a-rest .em,.a-cook .em,.a-serve .em,.a-bob{animation:bob 2s ease-in-out infinite}
+@keyframes bob{50%{transform:translateY(-8px)}}
+.anim .bub{position:absolute;bottom:34px;left:52%;width:10px;height:10px;border-radius:50%;border:2px solid var(--primary);opacity:0;animation:bub 1.6s ease-in infinite}
+.anim .bub.b2{left:38%;animation-delay:.5s;width:7px;height:7px}.anim .bub.b3{left:62%;animation-delay:1s;width:8px;height:8px}
+@keyframes bub{0%{opacity:0;transform:translateY(0)}20%{opacity:.9}100%{opacity:0;transform:translateY(-70px)}}
+.anim .sz{position:absolute;top:22px;left:40%;width:4px;height:16px;border-radius:2px;background:var(--warn,#E8A23C);opacity:0;animation:sz 0.9s ease-out infinite}
+.anim .sz.s2{left:60%;animation-delay:.45s}
+@keyframes sz{0%{opacity:0;transform:translateY(10px) scaleY(.5)}40%{opacity:.8}100%{opacity:0;transform:translateY(-22px) scaleY(1.2)}}
+.anim .glow{position:absolute;inset:16px;border-radius:50%;background:radial-gradient(circle,rgba(255,140,40,.35),transparent 70%);animation:pulse 1.6s ease-in-out infinite}
+@media (prefers-reduced-motion:reduce){.anim .em,.anim i,.a-bob{animation:none!important}}
+body.cooking{overflow:hidden}
 #update{position:fixed;top:calc(10px + var(--safe-t));left:50%;transform:translateX(-50%);z-index:70}
 </style>
 </head>
 <body>
 <div id="login" class="hidden">
   <div class="box">
-    <img src="icon-192.png?v=3.0.0" alt="">
+    <img src="icon-192.png?v=3.1.0" alt="">
     <h1>Routine Reminder</h1>
     <p class="sub" style="margin-bottom:20px">Sign in with your Spend Control email and password.</p>
     <form id="loginForm" class="card pad">
@@ -256,17 +349,20 @@ header .grow{flex:1}
 <div id="sheet" class="hidden"><div class="box" id="sheetBox"></div></div>
 <button id="update" class="btn primary small hidden">New version ready — tap to update</button>
 <script src="config.js"></script>
-<script src="supabase.js?v=3.0.0"></script>
-<script src="sched.js?v=3.0.0"></script>
-<script src="app-core.js?v=3.0.0"></script>
-<script src="app-medlib.js?v=3.0.0"></script>
-<script src="app-meds.js?v=3.0.0"></script>
-<script src="app-care.js?v=3.0.0"></script>
-<script src="app-docs.js?v=3.0.0"></script>
-<script src="app-fooddb.js?v=3.0.0"></script>
-<script src="app-barcode.js?v=3.0.0"></script>
-<script src="app-food.js?v=3.0.0"></script>
-<script src="app-routine.js?v=3.0.0"></script>
-<script src="app-main.js?v=3.0.0"></script>
+<script src="supabase.js?v=3.1.0"></script>
+<script src="sched.js?v=3.1.0"></script>
+<script src="app-core.js?v=3.1.0"></script>
+<script src="app-medlib.js?v=3.1.0"></script>
+<script src="app-meds.js?v=3.1.0"></script>
+<script src="app-care.js?v=3.1.0"></script>
+<script src="app-docs.js?v=3.1.0"></script>
+<script src="app-fooddb.js?v=3.1.0"></script>
+<script src="app-barcode.js?v=3.1.0"></script>
+<script src="app-food.js?v=3.1.0"></script>
+<script src="app-routine.js?v=3.1.0"></script>
+<script src="app-body.js?v=3.1.0"></script>
+<script src="app-import.js?v=3.1.0"></script>
+<script src="app-cook.js?v=3.1.0"></script>
+<script src="app-main.js?v=3.1.0"></script>
 </body>
 </html>
