@@ -721,7 +721,7 @@ const Meds = (() => {
     };
   }
   async function handle(a, el) {
-    if (a === 'tab') { S.tab = ['meds', 'care'].includes(el.dataset.t) ? el.dataset.t : 'rem'; render(); window.scrollTo(0, 0); return true; }
+    if (a === 'tab') { S.tab = ['meds', 'care', 'food', 'routine'].includes(el.dataset.t) ? el.dataset.t : 'rem'; render(); window.scrollTo(0, 0); return true; }
     if (a === 'med-add') { openForm(); return true; }
     if (a === 'med-quick') { openForm({ name: el.dataset.n }); return true; }
     if (a === 'med-edit') { openForm({ g: el.dataset.g }); return true; }

@@ -54,11 +54,12 @@ function groups() {
       else G.later.push(r);
       continue;
     }
-    const med = isCareOrMed(r);
-    if (!med) G.routines.push(r);
+    const med = isCareOrMed(r), rt = Routine.isRoutine(r);
+    if (!med && !rt) G.routines.push(r);
     if (r.enabled === false) continue;
     const sent = r.last_sent_at ? Date.parse(r.last_sent_at) : 0, ld = r.rule.lastDone ? Date.parse(r.rule.lastDone) : 0;
     const quiet = Math.max(ld, r.rule.snoozedAt ? Date.parse(r.rule.snoozedAt) : 0);
+    if (rt) { if (sent > quiet && now - sent < 90 * 60000) G.now.push(r); continue; }
     const waiting = !!r.rule.nagAt || (!isInterval(r) && sent > quiet && now - sent < 12 * 3600000);
     if (waiting) G.now.push(r);
     else if (med) continue;
@@ -101,7 +102,7 @@ function item(r, ctx) {
   }
   const right = ctx === 'now' ? `<button class="btn small" data-a="snooze" data-id="${r.id}" data-n="10">Snooze</button>` : '';
   return `<div class="item ${done ? 'isdone' : ''} ${ctx === 'now' ? 'now' : ''}"><button class="tick" data-a="${done ? 'undone' : 'done'}" data-id="${r.id}" aria-label="Done">${CHECK}</button>
-    <div class="body" data-a="${Meds.isMed(r) ? 'med-edit' : Care.isCare(r) ? 'care-edit' : 'edit'}" data-id="${r.id}"${Meds.isMed(r) ? ` data-g="${esc(r.rule.med.g)}"` : Care.isCare(r) ? ` data-g="${esc(r.rule.care.g)}"` : ''}><div class="t">${icon(r.title) !== '🔔' ? icon(r.title) + ' ' : ''}${esc(disp(r.title))}</div><div class="m">${meta(r, ctx)}</div></div>${right}</div>`;
+    <div class="body" data-a="${Meds.isMed(r) ? 'med-edit' : Care.isCare(r) ? 'care-edit' : Routine.isRoutine(r) ? 'rt-edit' : 'edit'}" data-id="${r.id}"${Meds.isMed(r) ? ` data-g="${esc(r.rule.med.g)}"` : Care.isCare(r) ? ` data-g="${esc(r.rule.care.g)}"` : ''}><div class="t">${icon(r.title) !== '🔔' ? icon(r.title) + ' ' : ''}${esc(disp(r.title))}</div><div class="m">${meta(r, ctx)}</div></div>${right}</div>`;
 }
 function section(title, list, ctx, extra) {
   if (!list.length) return '';
@@ -134,6 +135,18 @@ function careCard() {
   if (s.wash) txt += ' · 🚿 ' + esc(whenText(Date.parse(s.wash.next_at), true));
   return `<button class="medsum" data-a="tab" data-t="care"><span class="ico">🧴</span><span class="grow"><b>Skin & Hair</b><span class="sub">${txt}</span></span><span class="chev">›</span></button>`;
 }
+function routineCard() {
+  const s = Routine.summary(); if (!s) return '';
+  let txt = s.next ? 'Next: ' + esc(s.next.title.replace(/^\S+\s/, '')) + ' ' + esc(Sched.t12(s.next.rule.at)) : 'Nothing more today';
+  if (s.habits) txt += ' · habits ' + s.done + '/' + s.habits;
+  return `<button class="medsum" data-a="tab" data-t="routine"><span class="ico">📅</span><span class="grow"><b>Routine</b><span class="sub">${txt}</span></span><span class="chev">›</span></button>`;
+}
+function foodCard() {
+  const s = Food.summary();
+  const txt = s.n ? Math.round(s.kcal) + ' of ' + s.target + ' kcal · protein ' + Math.round(s.p) + '/' + Math.round(s.pT) + ' g' : 'Nothing logged today · target ' + s.target + ' kcal';
+  return `<button class="medsum" data-a="tab" data-t="food"><span class="ico">🥗</span><span class="grow"><b>Food</b><span class="sub">${txt}</span></span><span class="chev">›</span></button>`;
+}
+const TABS = { rem: 'New reminder', routine: 'Add to your routine', food: 'Add food', meds: 'Add a vitamin or medicine', care: 'Add a skincare or hair product' };
 function render() {
   if ($('#app').classList.contains('hidden')) return;
   const h = new Date().getHours();
@@ -141,15 +154,15 @@ function render() {
   $('#today').textContent = new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
   $('#tabs').classList.remove('hidden');
   $$('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.t === S.tab));
-  $('#fab').setAttribute('aria-label', S.tab === 'meds' ? 'Add a vitamin or medicine' : S.tab === 'care' ? 'Add a skincare or hair product' : 'New reminder');
-  if (S.tab === 'meds' || S.tab === 'care') { const y0 = window.scrollY; $('#view').innerHTML = S.tab === 'meds' ? Meds.html() : Care.html(); window.scrollTo(0, y0); fillBanner(); return; }
+  $('#fab').setAttribute('aria-label', TABS[S.tab] || TABS.rem);
+  if (S.tab !== 'rem') { const y0 = window.scrollY; $('#view').innerHTML = S.tab === 'meds' ? Meds.html() : S.tab === 'care' ? Care.html() : S.tab === 'food' ? Food.html() : Routine.html(); window.scrollTo(0, y0); fillBanner(); return; }
   const G = groups();
   const empty = !G.now.length && !G.today.length && !G.later.length && !G.notes.length && !G.routines.length;
   const y = window.scrollY;
   $('#view').innerHTML = `<div id="pushBanner"></div>
     <button class="capture" data-a="compose"><span class="plus">+</span>What do you need to remember?</button>
     ${section('Now', G.now, 'now')}
-    ${medsCard()}${careCard()}
+    ${routineCard()}${foodCard()}${medsCard()}${careCard()}
     ${G.today.length ? section('Today', G.today, 'today') : (empty ? '' : '<div class="sec">Today</div><div class="card"><div class="empty">Nothing else today.</div></div>')}
     ${section('Coming up', G.later, 'later')}
     ${section('Notes', G.notes, 'notes')}
@@ -481,6 +494,8 @@ document.addEventListener('click', async e => {
   try {
     if (await Meds.handle(a, el)) return;
     if (await Care.handle(a, el)) return;
+    if (await Food.handle(a, el)) return;
+    if (await Routine.handle(a, el)) return;
     if (a === 'compose') openComposer();
     else if (a === 'edit') openEdit(id);
     else if (a === 'done') { if (navigator.vibrate) navigator.vibrate(12); const rr = Rem.find(id), orig = rr && rr.rule && rr.rule.snoozeOf ? Rem.find(rr.rule.snoozeOf) : rr, wasMed = Meds.isMed(orig); await Rem.done(id); toast(wasMed ? 'Taken ✓' : 'Done ✓', [{ label: 'Undo', fn: () => Rem.undone(id).catch(x => toast(errMsg(x))) }]); }
@@ -503,7 +518,7 @@ document.addEventListener('click', async e => {
     else if (a === 'pushon') { el.disabled = true; await Push.enable(); toast('Pop-ups are on for this device ✓', [{ label: 'Send a test', fn: pushTest }]); render(); }
   } catch (x) { toast(errMsg(x)); render(); }
 });
-const addNew = () => S.tab === 'meds' ? Meds.openForm() : S.tab === 'care' ? Care.openForm() : openComposer();
+const addNew = () => S.tab === 'meds' ? Meds.openForm() : S.tab === 'care' ? Care.openForm() : S.tab === 'food' ? Food.openAdd() : S.tab === 'routine' ? Routine.openItem(null) : openComposer();
 $('#fab').onclick = () => addNew();
 $('#gear').onclick = () => openSettings();
 document.addEventListener('keydown', e => {
@@ -541,6 +556,16 @@ if ('serviceWorker' in navigator) {
 $('#update').onclick = () => { if (swReg && swReg.waiting) swReg.waiting.postMessage('skip'); else location.reload(); };
 
 /* ---------- boot ---------- */
+const docPaths = () => { const m = todayKey().slice(0, 7), pm = addDays(todayKey().slice(0, 8) + '01', -1).slice(0, 7); return ['food-settings', 'foods', 'recipes', 'plan', 'grocery', 'routine', 'food:' + m, 'food:' + pm, 'checks:' + m, 'checks:' + pm]; };
+async function loadDocs() {
+  const ok = await Docs.load(docPaths());
+  const fs = Docs.get('food-settings', {});
+  if (ok && !fs.seeded && typeof FOOD_SEED !== 'undefined') {
+    if (!Object.keys(Docs.get('recipes', {})).length) Docs.patch('recipes', FOOD_SEED.recipes);
+    if (!Docs.get('plan', null)) Docs.set('plan', FOOD_SEED.plan);
+    Docs.set('food-settings', Object.assign({ kcal: 1230, split: [35, 30, 35] }, fs, { seeded: true }));
+  }
+}
 function startApp(user) {
   USER = user;
   $('#login').classList.add('hidden'); $('#app').classList.remove('hidden'); $('#fab').classList.remove('hidden');
@@ -550,12 +575,13 @@ function startApp(user) {
     if (d || s) { history.replaceState(null, '', location.pathname); handleNotif(d ? 'done' : 'snooze', d || s); }
   });
   Push.refresh();
-  Promise.all([Meals.load(), Meds.loadPhotos()]).then(() => { if ($('#sheet').classList.contains('hidden')) render(); });
+  Docs.on(() => { if ($('#sheet').classList.contains('hidden')) render(); });
+  Promise.all([Meals.load(), Meds.loadPhotos(), loadDocs()]).then(() => { if ($('#sheet').classList.contains('hidden')) render(); });
   render();
   setInterval(() => { if ($('#sheet').classList.contains('hidden') && document.visibilityState === 'visible') render(); }, 30000);
 }
 function showLogin(msg) {
-  $('#app').classList.add('hidden'); $('#fab').classList.add('hidden'); $('#login').classList.remove('hidden');
+  $('#app').classList.add('hidden'); $('#fab').classList.add('hidden'); $('#tabs').classList.add('hidden'); $('#login').classList.remove('hidden');
   if (msg) { $('#loginErr').textContent = msg; $('#loginErr').classList.remove('hidden'); }
 }
 $('#loginForm').addEventListener('submit', async e => {
@@ -571,7 +597,7 @@ $('#loginForm').addEventListener('submit', async e => {
 });
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible' || !USER) return;
-  Rem.load().catch(() => { }); Rem.flush(); render();
+  Rem.load().catch(() => { }); Rem.flush(); Docs.load(docPaths()); render();
 });
 window.addEventListener('online', () => { if (USER) { Rem.flush(); Rem.load().catch(() => { }); } });
 (async function boot() {

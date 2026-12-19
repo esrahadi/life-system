@@ -1,6 +1,6 @@
 /* Routine Reminder — reminders: core (auth, reminders store, notifications, quick-add parser) */
 'use strict';
-const VERSION = '2.2.0';
+const VERSION = '3.0.0';
 const CFG = window.LIFE_CONFIG || {};
 const TZ = (Intl.DateTimeFormat().resolvedOptions().timeZone) || 'Asia/Bahrain';
 const $ = (s, el) => (el || document).querySelector(s);
@@ -97,7 +97,7 @@ const Rem = (() => {
       save(); emit();
     }).subscribe(st => { if (st === 'SUBSCRIBED' && loaded) load().catch(() => { }); });
   }
-  const toRow = r => ({ title: r.title, note: r.note || null, next_at: r.next ? iso(r.next) : null, rule: r.rule || { kind: 'none', tz: TZ }, enabled: true, done: false });
+  const toRow = r => ({ title: r.title, note: r.note || null, next_at: r.next ? iso(r.next) : null, rule: r.rule || { kind: 'none', tz: TZ }, enabled: r.enabled !== false, done: false });
   async function insert(row) {
     const { data, error } = await sb.from('life_reminders').insert(row).select('*').single();
     if (error) throw error;
