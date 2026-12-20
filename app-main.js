@@ -2,7 +2,7 @@
 'use strict';
 const S = { c: null, showDone: false, svc: null, push: null, tab: 'rem' };
 const CHECK = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg>';
-const CLOSE = '<button class="icon-btn" data-sa="close" aria-label="Close" style="width:38px;height:38px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg></button>';
+const CLOSE = '<button type="button" class="icon-btn xbtn" data-sa="close" aria-label="Close" style="width:38px;height:38px"></button>';
 const NIGHT = [
   ['quran', '📖', 'Read Quran', '21:00', false, /quran|qur'an|quraan/i],
   ['skin', '🧴', 'Night skincare', '21:30', false, /skin ?care/i],

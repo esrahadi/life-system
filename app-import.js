@@ -14,7 +14,7 @@ const RecipeText = (() => {
   const STARTS_QTY = new RegExp('^(?:' + QTY + '|a\\s|an\\s|one\\s|two\\s|half\\s|a\\s*pinch|pinch|handful|juice of|zest of|' + UNIT + '\\b)', 'i');
   const TRAIL_QTY = new RegExp('^(.*?[a-z\\u00c0-\\u024f)%].*?)[\\s.:·•\\-–—(]*(?:x\\s*)?(' + QTY + ')\\s*(' + UNIT + ')?\\.?\\)?\\s*$', 'i');
   const COOK_VERB = /\b(add|bake|blend|boil|bring|chop|combine|cook|cool|cover|cut|dice|divide|drain|drizzle|enjoy|flip|fold|fry|garnish|grate|grill|heat|knead|layer|let|marinate|mash|melt|microwave|mix|place|pour|preheat|prepare|press|put|reduce|refrigerate|remove|rest|roast|roll|saut[eé]|scoop|season|sear|serve|simmer|slice|spoon|spread|sprinkle|squeeze|stir|store|strain|stuff|taste|toast|top|toss|transfer|wash|whisk|wrap)\b/i;
-  const SOCIAL = /^(#|@|follow\b|save (?:this|it|for later)|share (?:this|with)|tag (?:a|someone|your)|comment\b|link in bio|full recipe|recipe below|like (?:this|for)|dm me|subscribe|turn on (?:post )?notifications|credit|via @|📌)/i;
+  const SOCIAL = /^(#|@|follow\b|save (?:this|it|for later)|share (?:this|with)|tag (?:a|someone|your)|comment\b|link in bio|full recipe|recipe below|like (?:this|for)|dm me|subscribe|turn on (?:post )?notifications|credits?\b|via @|📌|(?:og |original )?creator\b|recipe (?:by|from|credit)|inspired by|view (?:all )?\d|liked by|translate|see translation|saved$|posts?$|reels?$|explore$|audio\b|original audio|\d[\d,.]*k?\s+(?:responses?|likes?|comments?|views?|plays?)\b)/i;
 
   function clean(s) {
     return String(s || '')
@@ -22,7 +22,8 @@ const RecipeText = (() => {
       .replace(/\u{1F51F}/gu, '10. ')
       .replace(EMOJI, ' ')
       .replace(/[“”«»]/g, '"').replace(/[‘’`´]/g, "'")
-      .replace(/\u00a0/g, ' ').replace(/[ \t]+/g, ' ').trim();
+      .replace(/\u00a0/g, ' ').replace(/[ \t]+/g, ' ')
+      .replace(/\s+(?:LTE|5GE?|4G|3G)\b.*$/, '').trim();
   }
   // OCR fixes: "300q"/"3009 chicken" (g read as q or 9), "l tbsp" (1 read as l), "O.5" (0 read as O)
   function ocrFix(s) {
@@ -30,10 +31,12 @@ const RecipeText = (() => {
       .replace(/^([lI|])(\s*(?:tbsp|tsp|cup|kg|g|ml)\b)/i, '1$2')
       .replace(/^([lI|])\s+(?=[a-z])/i, m => /^[lI|] (?:a |an )/i.test(s) ? m : '1 ')
       .replace(/^O(?=[.,]\d)/, '0')
+      .replace(/^(\d)([1-7]\/[2348])\b/, '$1 $2')
       .replace(/^(\d{1,3}0|\d{1,3}5)[9q]\b(?=\s+[a-z])/i, '$1g')
       .replace(/\b(\d+)\s?q\b/g, '$1g')
       .replace(/(\d)\s?%(?=\s*(?:tbsp|tsp|cups?|kg|g|ml|l|oz|lbs?)\b)/i, '$1½')
-      .replace(/^%(?=\s*(?:tbsp|tsp|cups?)\b)/i, '½')
+      .replace(/^(?:[%¥Y]{1,2}[%,;:2a]?|7\/7|[YV][2a])(?=\s*(?:tbsp|tsp|cups?|teaspoons?|tablespoons?)\b)/i, '½ CHK ')
+      .replace(/^7(?=\s+cups?\b)/i, '⅔ CHK ')
       .replace(/\s[\]|]$/, ' 1').replace(/(\D)\s(?:l|I)$/, '$1 1');
   }
   function stripBullet(s) { return s.replace(/^[\s•·\-–—*▪◦○●✓✔+»«>~=¢°©®"'“”]+(?=\s*[\d½⅓⅔¼¾⅛a-zA-Z(])/, '').replace(/^[\s•·\-–—*▪◦○●✓✔+»«>~=¢°©®]+/, '').trim(); }
@@ -46,7 +49,7 @@ const RecipeText = (() => {
     if (!name || /\d\s*%$/.test(m[1].trim()) && !m[3]) return s;   // "Greek yogurt 0%" stays
     return (m[2] + (m[3] ? ' ' + m[3] : '') + ' ' + name).trim();
   }
-  const isNoise = s => { const t = s.replace(/^[^a-z0-9\u0600-\u06ff]+/i, ''); return !t || t.length < 2 || !/[a-z\u0600-\u06ff]/i.test(t) || /^\d{1,2}[:.]\d{2}\b/.test(t) && t.length < 14 || /^(back|save|share|edit|done|close|cancel|menu|home|recipes?|log|add|more|x|favourite|favorite)$/i.test(t); };
+  const isNoise = s => { const t = s.replace(/^[^a-z0-9\u0600-\u06ff]+/i, ''); return !t || t.length < 2 || !/[a-z\u0600-\u06ff]/i.test(t) || /^\d{1,2}[:.]\d{2}\b/.test(t) && t.length < 24 || (t.match(/\d[\d,.]*k?\b/gi) || []).length >= 3 && (t.match(/[a-z]{3,}/gi) || []).length <= 1 || /\b(?:responses?|vote)\b/i.test(t) && t.length < 40 || /^(back|save|share|edit|done|close|cancel|menu|home|recipes?|log|add|more|x|favourite|favorite)$/i.test(t); };
   function servesOf(s) {
     let m = /\b(\d{1,2})\s*(?:servings?|portions?|serves)\b/i.exec(s) || /\b(?:serves|servings?|makes|portions?|yield(?:s)?)\b\s*:?\s*(\d{1,2})\b/i.exec(s);
     return m ? +m[1] : null;
@@ -54,22 +57,45 @@ const RecipeText = (() => {
   // split "Ingredients: - 2 lb chicken - 1 tbsp oil - salt" into separate lines
   function splitInline(s) {
     if (/\s[-–•·]\s/.test(s) && (s.match(/\s[-–•·]\s/g) || []).length >= 2) return s.split(/\s[-–•·]\s/).map(x => x.trim()).filter(Boolean);
-    if (/,/.test(s) && s.length > 40 && !COOK_VERB.test(s) && s.split(',').length >= 3 && s.split(',').every(p => p.trim().split(' ').length <= 6)) return s.split(',').map(x => x.trim()).filter(Boolean);
+    if (/,/.test(s) && s.length > 40 && !COOK_VERB.test(s) && s.split(',').length >= 3 && s.split(',').every(p => p.trim().split(' ').length <= 6) && s.split(',').filter(p => STARTS_QTY.test(p.trim())).length >= 2) return s.split(',').map(x => x.trim()).filter(Boolean);
     return [s];
   }
   const looksIngr = s => s.length <= 80 && (STARTS_QTY.test(s) || TRAIL_QTY.test(s) || new RegExp('\\b' + QTY + '\\s*' + UNIT + '\\b', 'i').test(s)) && !(s.length > 45 && COOK_VERB.test(s.split(' ')[0]));
   const stepStart = s => /^(?:step\s*)?(\d{1,2})\s*[.):\-–]\s*(?=\S)/i.exec(s);
+  let curSteps = 0;
+  const numCap = s => { const m = /^(\d{1,2})\s+(?=[A-Z])/.exec(s); return m && +m[1] === curSteps + 1 ? m : null; };   // "2 Blend until smooth"
+  const numLow = s => { const m = /^(\d{1,2})\s+(?=[a-z])/.exec(s); return m && +m[1] === curSteps && curSteps > 0 ? m : null; }; // "4 of the pan…" inside step 4
+  const AMT_ONLY = new RegExp('^(?:' + QTY + ')\\s*(?:' + UNIT + '|sprays?|scoops?|x)?\\.?$', 'i');
+  const TABS = /^(?:ingredients?\s+(?:method|instructions?|directions?|steps?|nutrition)|(?:method|instructions?|directions?|steps?)\s+ingredients?)(?:\s+nutrition)?$/i;
 
   function parse(raw) {
     const out = { title: '', serves: null, ingr: [], steps: [], notes: [] };
+    curSteps = 0;
+    let skipNext = false, lastBullet = false;
     let lines = String(raw || '').replace(/\r/g, '')
       .replace(/([^\n])[ \t]+(?=(?:ingredients?|method|instructions?|directions?|how to make it|steps)\s*:)/gi, '$1\n')
       .split('\n').map(clean);
+    {
+      const nameOnly = x => x && /[a-z]/i.test(x) && !/\d/.test(x) && x.split(/\s+/).length <= 7 && !H_ING.test(x) && !H_STEP.test(x) && !TABS.test(x.replace(/^[^a-z]+/i, '')) && !COOK_VERB.test(x.split(' ')[0]) && !/[.!?:]$/.test(x) && !SOCIAL.test(x);
+      const merged = [];
+      for (let i = 0; i < lines.length; i++) {
+        const a = lines[i];
+        if (nameOnly(stripBullet(a))) {
+          let j = i + 1; if (lines[j] === '' && lines[j + 1]) j++;
+          const amt = lines[j] != null ? ocrFix(stripBullet(lines[j])) : '';
+          if (amt && AMT_ONLY.test(amt)) { merged.push(amt + ' ' + stripBullet(a)); i = j; continue; }
+        }
+        merged.push(a);
+      }
+      lines = merged;
+    }
     let mode = null, sawSection = false, lastStepOpen = false;
-    const pushStep = s => { out.steps.push(s); lastStepOpen = !/[.!?)]$/.test(s); };
+    const pushStep = s => { out.steps.push(s); curSteps = out.steps.length; lastStepOpen = !/[.!?)]$/.test(s); };
     const addStepText = s => {
-      const ss = stepStart(s);
+      const ss = stepStart(s) || numCap(s);
       if (ss) { pushStep(s.slice(ss[0].length).trim()); return; }
+      const nl = numLow(s);
+      if (nl && out.steps.length) { s = s.slice(nl[0].length); out.steps[out.steps.length - 1] += ' ' + s; lastStepOpen = !/[.!?)]$/.test(s); return; }
       if (out.steps.length && (lastStepOpen || /^[a-z(]/.test(s) && !/[.!?)]$/.test(out.steps[out.steps.length - 1]))) { out.steps[out.steps.length - 1] += ' ' + s; lastStepOpen = !/[.!?)]$/.test(s); return; }
       pushStep(s);
     };
@@ -78,8 +104,12 @@ const RecipeText = (() => {
       if (!s) { lastStepOpen = false; continue; }
       if (isNoise(s)) continue;
       if (SOCIAL.test(s) || /^(#\w+\s*)+$/.test(s)) { if (/^#/.test(s) && sawSection) break; continue; }
+      { const h = s.replace(/^[^a-z0-9\u0600-\u06ff]+/i, ''); if (h !== s && (H_ING.test(h) || H_STEP.test(h) || TABS.test(h))) s = h; }
+      if (TABS.test(s)) { mode = null; sawSection = true; lastStepOpen = false; continue; }
+      if (skipNext) { skipNext = false; if (s.length <= 24 && /\d/.test(s) && !/[a-z]{4,}/i.test(s.replace(/\b(?:protein|carbs?|fats?|fibre|fiber|kcal|cals?)\b/gi, ''))) continue; }
+      if ((s.match(/\b(protein|carbs?|carbohydrates?|fats?)\b/gi) || []).length >= 2 && /\d/.test(s) || /^(?:macros?|nutrition(?:al)?(?: info| facts)?|per (?:serving|portion))\b/i.test(s) || /\b\d+\s*g\s*[PCF]\b.*\b\d+\s*g\s*[PCF]\b/.test(s)) { const sv0 = servesOf(s); if (sv0 && !out.serves) out.serves = sv0; skipNext = true; continue; }
       const sv = servesOf(s); if (sv && !out.serves) out.serves = sv;
-      if (mode !== 'steps' && (sv || /^\d+\s*(?:mins?|minutes|hrs?|hours)\b/i.test(s) || /\b(?:prep|cook|total)\b.*\b\d+\s*(?:mins?|minutes|hrs?|hours)\b/i.test(s)) && s.length < 60 && !H_ING.test(s)) { if (/min|hour|hr/i.test(s)) out.notes.push(s); continue; }
+      if ((mode !== 'steps' || /\b(?:prep|cook|total)\s+time\b|\bserves\b|\bservings?\b/i.test(s)) && (sv || /^\d+\s*(?:mins?|minutes|hrs?|hours)\b/i.test(s) || /\b(?:prep|cook|total)\b.*\b\d+\s*(?:mins?|minutes|hrs?|hours)\b/i.test(s)) && s.length < 60 && !H_ING.test(s)) { if (/min|hour|hr/i.test(s)) out.notes.push(s); continue; }
       let m = H_ING.exec(s);
       if (m && (m[2] === '' || m[2].length > 2)) {
         mode = 'ingr'; sawSection = true;
@@ -92,12 +122,15 @@ const RecipeText = (() => {
         if (m[2]) addStepText(m[2]);
         continue;
       }
-      if (META.test(s) || /\b\d+\s*(?:kcal|cal(?:ories)?)\b/i.test(s) || /\b[PCF]\s*:?\s*\d+\s*g\b.*\b[PCF]\s*:?\s*\d+\s*g\b/i.test(s)) {
+      if (META.test(s) || /\b\d+\s*(?:kcal|cals?|calories)\b/i.test(s) || /\b[PCF]\s*:?\s*\d+\s*g\b.*\b[PCF]\s*:?\s*\d+\s*g\b/i.test(s)) {
         if (/time|ready in/i.test(s)) out.notes.push(s);
         continue;
       }
       if (mode === 'ingr') {
+        const hasBullet = /^\s*[•·\-–—*▪◦○●✓✔+]/.test(s);
         const b = stripBullet(s);
+        if (out.ingr.length && !hasBullet && lastBullet && !STARTS_QTY.test(b) && !H_STEP.test(b) && !/:$/.test(b) || out.ingr.length && /^\(/.test(b)) { out.ingr[out.ingr.length - 1] += ' ' + b; continue; }
+        lastBullet = hasBullet;
         if (stepStart(b) && COOK_VERB.test(b)) { mode = 'steps'; addStepText(b); continue; }
         if (/:$/.test(b) && !/\d/.test(b)) { out.notes.push(b); continue; }          // "For the sauce:"
         if (!looksIngr(b) && b.length > 60 && COOK_VERB.test(b)) { mode = 'steps'; addStepText(b); continue; }
@@ -107,18 +140,20 @@ const RecipeText = (() => {
         continue;
       }
       if (mode === 'steps') { addStepText(stripBullet(s).replace(/^[-–•]\s*/, '')); continue; }
+      if (out.steps.length && mode === null && sawSection) { const b2 = stripBullet(s); if (!looksIngr(b2)) { mode = 'steps'; addStepText(b2); continue; } }
       // before any section header: title, ingredient-looking or step-looking lines
       const b = stripBullet(s);
       if (!out.title && !looksIngr(b) && !stepStart(b) && b.length >= 3 && b.length <= 80 && b.split(' ').length <= 12 && !/[.!?]$/.test(b)) { out.title = b.replace(/\s*[:\-–|]+$/, ''); continue; }
-      if (stepStart(b) && COOK_VERB.test(b)) { mode = 'steps'; addStepText(b); continue; }
+      if ((stepStart(b) || numCap(b)) && COOK_VERB.test(b)) { mode = 'steps'; addStepText(b); continue; }
       if (looksIngr(b)) { out.ingr.push(amountFirst(ocrFix(b))); continue; }
-      if (COOK_VERB.test(b.split(' ').slice(0, 2).join(' ')) && b.length > 25) { addStepText(b); continue; }
-      out.notes.push(b);
+      if (COOK_VERB.test(b.split(' ').slice(0, 2).join(' ')) && (b.length > 25 || sawSection)) { mode = 'steps'; addStepText(b); continue; }
+      if (/\b\d+\s*(?:mins?|minutes|hrs?|hours)\b/i.test(b) && b.length < 60) out.notes.push(b);
     }
-    out.title = out.title.replace(/\s{2,}/g, ' ').replace(/^(recipe|title)\s*:\s*/i, '').replace(/^[a-z0-9._]{3,30}\s+(?=[A-Z])/, '');
+    out.title = out.title.replace(/\s+[^\sA-Za-z0-9]+(?:\s+\S{1,3})*\s*$/, '').replace(/\s{2,}/g, ' ').replace(/^(recipe|title)\s*:\s*/i, '').replace(/^[a-z0-9._]{3,30}\s+(?=[A-Z])/, '');
     if (out.title && out.title === out.title.toUpperCase() && /[A-Z]{3}/.test(out.title)) out.title = out.title.charAt(0) + out.title.slice(1).toLowerCase();
     out.steps = out.steps.map(s => s.replace(/\s+/g, ' ').trim()).filter(s => s.length > 2);
-    out.ingr = out.ingr.map(s => s.replace(/\s+/g, ' ').replace(/[,;.]$/, '').trim()).filter(s => s.length > 1);
+    out.ingr = out.ingr.map(s => s.replace(/\s+/g, ' ').replace(/[,;.]$/, '').trim()).filter(s => s.length > 1)
+      .map(s => / CHK /.test(s) ? s.replace(/\s*CHK\s*/, ' ') + ' (check the amount)' : s);
     return out;
   }
   return { parse, amountFirst, ocrFix, clean };
@@ -214,7 +249,10 @@ const RecipeLink = (() => {
     try { const x = new URL(u); if (isIG(u)) { x.search = ''; x.hash = ''; } return x.href; } catch (_) { return ''; }
   }
   async function fetchPage(u) {
-    const { data, error } = await sb.functions.invoke('life-remind', { body: { action: 'page', url: u } });
+    const call = sb.functions.invoke('life-remind', { body: { action: 'page', url: u } });
+    const late = new Promise(res => setTimeout(() => res({ data: null, error: { message: 'timeout' } }), 40000));
+    const { data, error } = await Promise.race([call, late]);
+    if (error && error.message === 'timeout') throw new Error('The link took too long to open. Try again, or use screenshots of the recipe.');
     if (error) {
       let msg = '';
       try { const b = error.context && (await error.context.json()); msg = b && b.error; } catch (_) { }
@@ -232,7 +270,7 @@ const Import = (() => {
   function openChooser() {
     openSheet(`<h3>Add a recipe<span class="grow"></span>${CLOSE}</h3>
       <div class="pickrow">
-        <label class="pickbtn" for="im-file"><span>📷</span><b>From a picture</b><small>Screenshots from WeRise or Instagram, or a photo of a recipe. You can choose several.</small></label>
+        <label class="pickbtn" for="im-file"><span>📷</span><b>From a picture</b><small>Screenshots from WeRise or Instagram, or a photo of a recipe. Choose the ingredients <b>and</b> the method screenshots together.</small></label>
         <button type="button" class="pickbtn" data-sa="im-link"><span>🔗</span><b>From a link</b><small>An Instagram post or a recipe website</small></button>
         <button type="button" class="pickbtn" data-sa="im-type"><span>✏️</span><b>Type or paste it</b><small>Write the ingredients yourself</small></button>
       </div>
@@ -244,6 +282,18 @@ const Import = (() => {
       if (e.target.closest('[data-sa=im-type]')) return Food.openEditor(null);
     };
     box.onchange = e => { if (e.target.id === 'im-file' && e.target.files && e.target.files.length) fromPictures([...e.target.files]); };
+  }
+  // read several pictures in order → { text, imgs (small copies to keep) }
+  async function readFiles(files, onStatus) {
+    files = files.slice(0, 6);
+    const imgs = [];
+    for (let i = 0; i < files.length; i++) { try { imgs[i] = await RecipeImg.shrink(files[i]); } catch (_) { imgs[i] = null; } }
+    let text = '';
+    for (let i = 0; i < files.length; i++) {
+      const t = await OCR.read(files[i], (p, what) => { if (!onStatus) return; if (p < 0) onStatus(what + '… (the first time takes up to a minute)', -1); else onStatus(files.length > 1 ? `Reading picture ${i + 1} of ${files.length}…` : 'Reading the picture…', (i + p) / files.length); });
+      text += '\n\n' + t;
+    }
+    return { text, imgs };
   }
   async function fromPictures(files, src) {
     files = files.slice(0, 6);
@@ -260,15 +310,8 @@ const Import = (() => {
     }
     let text = '';
     try {
-      for (let i = 0; i < files.length && !stop; i++) {
-        const t = await OCR.read(files[i], (p, what) => {
-          const st = $('#im-st'), bar = $('#im-bar'); if (!st) return;
-          if (p < 0) { st.textContent = what + '…'; return; }
-          st.textContent = `Reading picture ${i + 1} of ${files.length}…`;
-          if (bar) bar.style.width = Math.round(((i + p) / files.length) * 100) + '%';
-        });
-        text += '\n' + t;
-      }
+      const r = await readFiles(files, (msg, frac) => { const st = $('#im-st'), bar = $('#im-bar'); if (st) st.textContent = msg; if (bar && frac >= 0) bar.style.width = Math.max(3, Math.round(frac * 100)) + '%'; });
+      text = r.text;
     } catch (x) {
       if (stop) return;
       return showFallback(imgs, x && x.message === 'reader-offline' ? 'The picture reader needs the internet the first time. Connect and try again — or copy the text yourself:' : 'The picture couldn’t be read (' + errMsg(x) + '). You can copy the text yourself:', src);
@@ -324,7 +367,8 @@ const Import = (() => {
         noRecipe(u, P);
       } catch (x) {
         b.disabled = false;
-        if (x.message === 'needs-update') { st.innerHTML = '<b>One more step needed:</b> update your reminder service with the new <b>life-remind.ts</b> (step 2 in the update steps), then try again.'; return; }
+        if (x.message === 'needs-update') { st.innerHTML = '<b>One more step needed:</b> update your reminder service in Supabase with the new <b>life-remind.ts</b>, then try again.'; return; }
+        if (RecipeLink.isIG(u)) return noRecipe(u, { text: '', why: errMsg(x) });
         st.textContent = errMsg(x);
       }
     };
@@ -335,7 +379,7 @@ const Import = (() => {
   function noRecipe(u, P) {
     const ig = RecipeLink.isIG(u);
     openSheet(`<h3>No recipe text found<span class="grow"></span>${CLOSE}</h3>
-      <p class="sub" style="margin:0 0 10px">${ig ? 'Instagram didn’t share the text of this post (some posts are private, or the recipe is only in the video).' : 'That page doesn’t have a recipe I could read.'} Two easy ways:</p>
+      <p class="sub" style="margin:0 0 10px">${P && P.why ? esc(P.why) + ' ' : ''}${ig ? (P && P.why ? '' : 'Instagram didn’t share the text of this post (some posts are private, or the recipe is only in the video). ') : 'That page doesn’t have a recipe I could read. '}Two easy ways:</p>
       <label class="pickbtn" for="nr-file"><span>📷</span><b>Use screenshots</b><small>${ig ? 'Screenshot the caption (tap “more” to open it fully) or the recipe in the video' : 'Screenshot the ingredients and method'} — I’ll read them and keep the link with the recipe.</small></label>
       <button type="button" class="pickbtn" data-sa="nr-paste"><span>📋</span><b>Paste the text</b><small>If you can copy the caption, paste it here.</small></button>
       <input type="file" id="nr-file" accept="image/*" multiple class="visually-hidden">
@@ -344,7 +388,7 @@ const Import = (() => {
     box.onclick = e => { if (e.target.closest('[data-sa=close]')) return closeSheet(); if (e.target.closest('[data-sa=nr-paste]')) openPaste([], u, P && P.text || ''); };
     box.onchange = e => { if (e.target.id === 'nr-file' && e.target.files && e.target.files.length) fromPictures([...e.target.files], u); };
   }
-  return { openChooser, fromPictures, openLink, openPaste };
+  return { openChooser, fromPictures, openLink, openPaste, readFiles };
 })();
 
 if (typeof document !== 'undefined' && document.addEventListener) document.addEventListener('change', e => {

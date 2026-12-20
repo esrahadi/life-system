@@ -69,12 +69,12 @@ const Cook = (() => {
   function timersHTML() {
     const live = T.timers.filter(t => !t.done || Date.now() - t.end < 60000);
     if (!live.length) return '';
-    return `<div class="cktimers">${live.map(t => { const left = (t.end - Date.now()) / 1000; return `<div class="cktimer ${left <= 0 ? 'ring' : ''}" data-t="${t.id}"><span>⏱</span><b>${left > 0 ? fmtT(left) : 'Time!'}</b><span class="sub">${esc(t.what)}</span><button class="icon-btn" data-ck="tstop" data-t="${t.id}" aria-label="Stop timer">×</button></div>`; }).join('')}</div>`;
+    return `<div class="cktimers">${live.map(t => { const left = (t.end - Date.now()) / 1000; return `<div class="cktimer ${left <= 0 ? 'ring' : ''}" data-t="${t.id}"><span>⏱</span><b>${left > 0 ? fmtT(left) : 'Time!'}</b><span class="sub">${esc(t.what)}</span><button class="icon-btn xbtn" data-ck="tstop" data-t="${t.id}" aria-label="Stop timer" style="width:34px;height:34px"></button></div>`; }).join('')}</div>`;
   }
   function draw() {
     if (!T) return;
     const r = T.r, steps = r.steps || [], n = steps.length, i = T.i, box = $('#cook .ckbox'), serves = +r.serves || 1, portions = Math.round(serves * T.scale * 100) / 100;
-    const top = `<div class="cktop"><button class="icon-btn" data-ck="close" aria-label="Close">×</button><div class="grow"><b>${esc(r.name)}</b><div class="sub">${portions} portion${portions === 1 ? '' : 's'}</div></div><div class="ckdots">${Array.from({ length: n + 2 }, (_, k) => `<i class="${k === i ? 'on' : k < i ? 'past' : ''}"></i>`).join('')}</div></div>`;
+    const top = `<div class="cktop"><button class="icon-btn xbtn" data-ck="close" aria-label="Close"></button><div class="grow"><b>${esc(r.name)}</b><div class="sub">${portions} portion${portions === 1 ? '' : 's'}</div></div><div class="ckdots">${Array.from({ length: n + 2 }, (_, k) => `<i class="${k === i ? 'on' : k < i ? 'past' : ''}"></i>`).join('')}</div></div>`;
     let mid;
     if (i === 0) {
       const imgs = (r.imgs || []).length, src = r.src;
