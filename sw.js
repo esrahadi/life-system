@@ -1,5 +1,5 @@
 // Routine Reminder service worker: keeps the app available offline and shows reminder pop-ups.
-const V = '3.4.0';
+const V = '3.5.1';
 const VERSION = 'ls-v' + V;
 // files the page asks for with ?v=… are cached under the same address, so a new version never mixes with an old one
 const SHELL = ['./', 'index.html', 'config.js', 'manifest.webmanifest?v=' + V,

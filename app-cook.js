@@ -147,7 +147,7 @@ const Cook = (() => {
       if (!res.outs.length) toast('Kitchen updated' + (res.used.length ? ' — ' + res.used.length + ' ingredient' + (res.used.length === 1 ? '' : 's') + ' taken out' : ''));
       return;
     }
-    if (a === 'log') { const r = T.r; close(); Food.openAdd(r.meal && r.meal !== 'x' ? r.meal : null); Food.pickRecipe(r.id); }
+    if (a === 'log') { const r = T.r; close(); Food.openAdd(logMealOf(r)); Food.pickRecipe(r.id); }
   }
   return { open, close, timesIn, actionOf, used };
 })();
