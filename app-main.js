@@ -519,7 +519,7 @@ document.addEventListener('click', async e => {
     else if (a === 'pushon') { el.disabled = true; await Push.enable(); toast('Pop-ups are on for this device ✓', [{ label: 'Send a test', fn: pushTest }]); render(); }
   } catch (x) { toast(errMsg(x)); render(); }
 });
-const addNew = () => S.tab === 'meds' ? Meds.openForm() : S.tab === 'care' ? Care.openForm() : S.tab === 'food' ? (Food.F.sub === 'body' ? Body.openMeasure() : Food.F.sub === 'recipes' ? Import.openChooser() : Food.openAdd()) : S.tab === 'routine' ? Routine.openItem(null) : openComposer();
+const addNew = () => S.tab === 'meds' ? Meds.openForm() : S.tab === 'care' ? Care.openForm() : S.tab === 'food' ? (Food.F.sub === 'body' ? Body.openMeasure() : Food.F.sub === 'recipes' ? Import.openChooser() : Food.F.sub === 'grocery' && Food.F.gview === 'kitchen' ? Stock.handle('k-add') : Food.openAdd()) : S.tab === 'routine' ? Routine.openItem(null) : openComposer();
 $('#fab').onclick = () => addNew();
 $('#gear').onclick = () => openSettings();
 document.addEventListener('keydown', e => {
@@ -557,7 +557,7 @@ if ('serviceWorker' in navigator) {
 $('#update').onclick = () => { if (swReg && swReg.waiting) swReg.waiting.postMessage('skip'); else location.reload(); };
 
 /* ---------- boot ---------- */
-const docPaths = () => { const m = todayKey().slice(0, 7), pm = addDays(todayKey().slice(0, 8) + '01', -1).slice(0, 7); return ['food-settings', 'foods', 'recipes', 'plan', 'grocery', 'routine', 'body', 'food:' + m, 'food:' + pm, 'checks:' + m, 'checks:' + pm]; };
+const docPaths = () => { const m = todayKey().slice(0, 7), pm = addDays(todayKey().slice(0, 8) + '01', -1).slice(0, 7); return ['food-settings', 'foods', 'recipes', 'plan', 'grocery', 'routine', 'body', 'stock', 'stocklog', 'prepped', 'prepcfg', 'food:' + m, 'food:' + pm, 'checks:' + m, 'checks:' + pm]; };
 async function loadDocs() {
   const ok = await Docs.load(docPaths());
   const fs = Docs.get('food-settings', {});

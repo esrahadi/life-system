@@ -79,7 +79,9 @@ const Cook = (() => {
     if (i === 0) {
       const imgs = (r.imgs || []).length, src = r.src;
       mid = `<div class="ckstage ready"><div class="anim"><span class="em a-bob">🧺</span></div><h2>Get everything ready</h2></div>
-        <div class="chips ckscale">${[0.5, 1, 2, 3].map(x => `<button class="chip ${T.scale === x ? 'on' : ''}" data-ck="scale" data-x="${x}">${serves * x} portion${serves * x === 1 ? '' : 's'}</button>`).join('')}</div>
+        <p class="sub" style="text-align:center;margin:0 0 6px">How many portions are you making?</p>
+        <div class="chips ckscale">${[...new Set([0.5, 1, 2, 3, 4, 5, 6, 7, serves])].sort((a, b) => a - b).map(x => `<button class="chip ${Math.abs(portions - x) < 0.01 ? 'on' : ''}" data-ck="scale" data-x="${x / serves}">${x}${x === serves && serves > 7 ? ' (whole recipe)' : ''}</button>`).join('')}</div>
+        ${portions >= 2 ? Keep.planHTML(r, portions, false) : ''}
         <div class="card ckingr">${(r.ingr || []).map((g, k) => { const f = g.fid && Foods.byId(g.fid); return `<label class="item"><input type="checkbox" class="cb"><div class="body"><div class="t">${esc(f ? f.name : g.name || g.text)}</div><div class="m">${esc(g.text)}</div></div><div class="kc">${esc(gtxt((g.g || 0) * T.scale))}${f && g.g ? '<small>' + esc(approxCount(f, g.g * T.scale)) + '</small>' : ''}</div></label>`; }).join('')}</div>
         <div class="row wrap" style="gap:8px;margin-top:12px">
           ${src ? `<a class="btn" href="${esc(src)}" target="_blank" rel="noopener">${RecipeLink.isIG(src) ? '📸 Open the Instagram post' : '🔗 Open the recipe page'}</a>` : ''}
@@ -94,6 +96,9 @@ const Cook = (() => {
     } else {
       mid = `<div class="ckstage a-serve"><div class="anim"><span class="em a-bob">🎉</span></div><h2>Enjoy!</h2></div>
         <p class="sub" style="text-align:center">Per portion: <b>${Math.round(Recipes.perPortion(r).kcal)} kcal</b> · ${Math.round(Recipes.perPortion(r).p)} g protein</p>
+        ${T.kitchen ? `<div class="keepcard"><div class="t">🏠 Kitchen updated ✓</div><p class="sub" style="margin:6px 0 0">${portions} portion${portions === 1 ? '' : 's'} saved as cooked food. When you log one, it comes from these first.</p></div>`
+          : `<div class="keepcard"><div class="t">🏠 Update my kitchen</div><p class="sub" style="margin:6px 0 8px">Take the ingredients for ${portions} portion${portions === 1 ? '' : 's'} out of your kitchen, and keep the portions as cooked food — so your shopping list knows what’s finished.</p><button class="btn primary" data-ck="kitchen" style="width:100%">✓ I made it — update my kitchen</button></div>`}
+        ${Keep.planHTML(r, portions, true)}
         <div class="row wrap" style="gap:8px;justify-content:center;margin-top:12px"><button class="btn primary" data-ck="log">＋ Log 1 portion</button><button class="btn" data-ck="close">Close</button></div>`;
     }
     const nav = `<div class="cknav"><button class="btn" data-ck="prev" ${i === 0 ? 'disabled' : ''}>‹ Back</button><span class="grow"></span>${i <= n ? `<button class="btn primary" data-ck="next">${i === 0 ? 'Start cooking' : i === n ? 'Finish' : 'Next step ›'}</button>` : ''}</div>`;
@@ -135,6 +140,12 @@ const Cook = (() => {
       clearInterval(t.iv); T.timers = T.timers.filter(x => x !== t);
       if (t.remId && !t.done) { try { await Rem.remove(t.remId); } catch (_) { } }
       return draw();
+    }
+    if (a === 'kitchen') {
+      const r = T.r, portions = Math.round((+r.serves || 1) * T.scale * 100) / 100, res = Stock.takeRecipe(r, portions, r.name + ' (cooked)'), P = Keep.plan(r, portions);
+      Stock.addPrepped(r.id, portions, P.keep || null); T.kitchen = true; draw(); Stock.alertOut(res.outs);
+      if (!res.outs.length) toast('Kitchen updated' + (res.used.length ? ' — ' + res.used.length + ' ingredient' + (res.used.length === 1 ? '' : 's') + ' taken out' : ''));
+      return;
     }
     if (a === 'log') { const r = T.r; close(); Food.openAdd(r.meal && r.meal !== 'x' ? r.meal : null); Food.pickRecipe(r.id); }
   }

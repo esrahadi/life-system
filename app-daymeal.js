@@ -266,7 +266,11 @@ const DayMeal = (() => {
         const as = ST.logAs[ST.meals].slice(0, ST.meals); while (as.length < ST.meals) as.push(['l', 'd', 'b'].find(x => !as.includes(x)));
         const per = {}; for (const k of NUTK) per[k] = (RES.t[k] || 0) / ST.meals;
         const d = todayKey();
-        as.forEach((m, i) => Log.add(d, { m, nm: RES.name + (ST.meals === 2 ? ` (meal ${i + 1} of 2)` : ''), amt: ST.meals === 2 ? 'half of the day’s amount' : 'the day’s amount', n: per }));
+        // take the food out of the kitchen; each logged meal remembers its share, to put back if it's deleted
+        const used = [], outs = [];
+        for (const p of RES.parts) if (p.fid && p.g > 0 && Stock.get(p.fid)) { used.push([p.fid, Math.round(p.g * 10) / 10]); if (Stock.use(p.fid, p.g, RES.name)) outs.push(p.fid); }
+        as.forEach((m, i) => Log.add(d, Object.assign({ m, nm: RES.name + (ST.meals === 2 ? ` (meal ${i + 1} of 2)` : ''), amt: ST.meals === 2 ? 'half of the day’s amount' : 'the day’s amount', n: per }, used.length ? { stk: { used: used.map(([f, g]) => [f, Math.round(g / ST.meals * 10) / 10]) } } : {})));
+        Stock.alertOut(outs);
         closeSheet(); Food.F.sub = 'today'; Food.F.day = null; render();
         toast(ST.meals === 2 ? 'Logged 2 meals · ' + Math.round(RES.t.kcal) + ' kcal' : 'Logged · ' + Math.round(RES.t.kcal) + ' kcal');
         return;
