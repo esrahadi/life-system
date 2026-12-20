@@ -1,6 +1,6 @@
 /* Routine Reminder — reminders: core (auth, reminders store, notifications, quick-add parser) */
 'use strict';
-const VERSION = '3.5.1';
+const VERSION = '3.6.0';
 const CFG = window.LIFE_CONFIG || {};
 const TZ = (Intl.DateTimeFormat().resolvedOptions().timeZone) || 'Asia/Bahrain';
 const $ = (s, el) => (el || document).querySelector(s);
