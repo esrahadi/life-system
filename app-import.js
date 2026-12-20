@@ -49,7 +49,7 @@ const RecipeText = (() => {
     if (!name || /\d\s*%$/.test(m[1].trim()) && !m[3]) return s;   // "Greek yogurt 0%" stays
     return (m[2] + (m[3] ? ' ' + m[3] : '') + ' ' + name).trim();
   }
-  const isNoise = s => { const t = s.replace(/^[^a-z0-9\u0600-\u06ff]+/i, ''); return !t || t.length < 2 || !/[a-z\u0600-\u06ff]/i.test(t) || /^\d{1,2}[:.]\d{2}\b/.test(t) && t.length < 24 || (t.match(/\d[\d,.]*k?\b/gi) || []).length >= 3 && (t.match(/[a-z]{3,}/gi) || []).length <= 1 || /\b(?:responses?|vote)\b/i.test(t) && t.length < 40 || /^(back|save|share|edit|done|close|cancel|menu|home|recipes?|log|add|more|x|favourite|favorite)$/i.test(t); };
+  const isNoise = s => { const t = s.replace(/^[^a-z0-9\u0600-\u06ff]+/i, ''); return !t || t.length < 2 || !/[a-z\u0600-\u06ff]/i.test(t) || /^\d{1,2}(?::\d{2}\b|\.\d{2}\b(?!\s*(?:cups?|tbsp|tsp|tablespoons?|teaspoons?|kg|g|grams?|ml|l|oz|lbs?|pounds?)\b))/.test(t) && t.length < 24 || (t.match(/\d[\d,.]*k?\b/gi) || []).length >= 3 && (t.match(/[a-z]{3,}/gi) || []).length <= 1 || /\b(?:responses?|vote)\b/i.test(t) && t.length < 40 || /^(back|save|share|edit|done|close|cancel|menu|home|recipes?|log|add|more|x|favourite|favorite)$/i.test(t); };
   function servesOf(s) {
     let m = /\b(\d{1,2})\s*(?:servings?|portions?|serves)\b/i.exec(s) || /\b(?:serves|servings?|makes|portions?|yield(?:s)?)\b\s*:?\s*(\d{1,2})\b/i.exec(s);
     return m ? +m[1] : null;
@@ -60,7 +60,10 @@ const RecipeText = (() => {
     if (/,/.test(s) && s.length > 40 && !COOK_VERB.test(s) && s.split(',').length >= 3 && s.split(',').every(p => p.trim().split(' ').length <= 6) && s.split(',').filter(p => STARTS_QTY.test(p.trim())).length >= 2) return s.split(',').map(x => x.trim()).filter(Boolean);
     return [s];
   }
-  const looksIngr = s => s.length <= 80 && (STARTS_QTY.test(s) || TRAIL_QTY.test(s) || new RegExp('\\b' + QTY + '\\s*' + UNIT + '\\b', 'i').test(s)) && !(s.length > 45 && COOK_VERB.test(s.split(' ')[0]));
+  const core = s => s.replace(/\([^)]*\)?/g, ' ').replace(/\s+/g, ' ').trim();   // without notes in brackets
+  const looksIngr = s => { const c = core(s); return c.length <= 80 && (STARTS_QTY.test(s) || TRAIL_QTY.test(c) || new RegExp('\\b' + QTY + '\\s*' + UNIT + '\\b', 'i').test(c)) && !(c.length > 45 && COOK_VERB.test(s.split(' ')[0])); };
+  // "preheat oven to 350." / "bake for 30-35 minutes" — starts with a cooking verb, no amount first
+  const isStepLine = s => !STARTS_QTY.test(s) && COOK_VERB.test(s.split(/\s+/)[0]) && /^[a-z]+\b/i.test(s) && !/^[a-z]+-/i.test(s) && (/[.!)]$/.test(s) || s.split(/\s+/).length >= 5);
   const stepStart = s => /^(?:step\s*)?(\d{1,2})\s*[.):\-–]\s*(?=\S)/i.exec(s);
   let curSteps = 0;
   const numCap = s => { const m = /^(\d{1,2})\s+(?=[A-Z])/.exec(s); return m && +m[1] === curSteps + 1 ? m : null; };   // "2 Blend until smooth"
@@ -68,8 +71,63 @@ const RecipeText = (() => {
   const AMT_ONLY = new RegExp('^(?:' + QTY + ')\\s*(?:' + UNIT + '|sprays?|scoops?|x)?\\.?$', 'i');
   const TABS = /^(?:ingredients?\s+(?:method|instructions?|directions?|steps?|nutrition)|(?:method|instructions?|directions?|steps?)\s+ingredients?)(?:\s+nutrition)?$/i;
 
+  // "471 kcal · 23g Protein · 61g Carbs · 15g Fat", "Macros (per serving, makes 16): 147 cals & 3g P / 24g C / 5g F",
+  // "Calories: 350 / Protein: 30g / …" → { kcal, p, c, f, per: 'portion' | 'total', check }
+  const KLINE = /\b(?:kcal|kc|calories|calorie|cals?)\b|\d\s*kc/i;
+  const MLINE = /\b(?:protein|prot|carbs?|carbohydrates?|fats?)\b|\d\s*g?\s*[PCF]\b|\bfa[^a-z\s]/i;
+  const TOK = /(\d{1,4}(?:[.,]\d+)?)(?!\s*kj)(\s*(?:g|grams?)(?![a-z]))?|(kcal|kc(?![a-z])|calories|calorie|cals?(?![a-z])|protein|prot(?![a-z])|carbohydrates?|carbs?(?![a-z])|fats?(?![a-z])|fa(?=[^a-z\s]|$))(\s*:)?|(?<![A-Za-z])([PCFpcf])(?![A-Za-z])(\s*:)?/gi;
+  const KEY = w => /^k|^cal/i.test(w) ? 'kcal' : /^p/i.test(w) ? 'p' : /^c/i.test(w) ? 'c' : 'f';
+  function statedOf(raw) {
+    const L = String(raw || '').replace(/\r/g, '').split('\n').map(x => x.replace(EMOJI, ' ').trim());
+    for (let i = 0; i < L.length; i++) {
+      if (!KLINE.test(L[i]) || !/\d/.test(L[i])) continue;
+      let a = i, b = i;
+      while (a > 0 && L[a - 1] && L[a - 1].length < 80 && MLINE.test(L[a - 1]) && /\d/.test(L[a - 1]) && !KLINE.test(L[a - 1])) a--;
+      while (b + 1 < L.length && L[b + 1] && L[b + 1].length < 80 && (MLINE.test(L[b + 1]) || /^\d+\s*g?\s*[PCF]?\s*$/.test(L[b + 1]))) b++;
+      const win = L.slice(a, b + 1).join(' ');
+      const T = []; let m; TOK.lastIndex = 0;
+      while ((m = TOK.exec(win))) {
+        if (m[1]) T.push({ n: true, v: parseFloat(m[1].replace(',', '.')), raw: m[1], g: !!m[2] });
+        else { const w = m[3] || m[5]; if (m[5] && /[pcf]/.test(m[5]) && !(T.length && T[T.length - 1].n)) continue; T.push({ k: KEY(w), colon: !!(m[4] || m[6]), word: w }); }
+      }
+      const got = {};
+      for (let j = 0; j < T.length; j++) {
+        const t = T[j]; if (t.n || got[t.k]) continue;
+        const pv = T[j - 1], nx = T[j + 1], pOK = pv && pv.n && !pv.used, nOK = nx && nx.n && !nx.used;
+        const use = t.colon && nOK ? nx : pOK ? pv : nOK ? nx : null;
+        if (use) { use.used = true; got[t.k] = use; }
+      }
+      if (!got.kcal || got.kcal.v < 10 || got.kcal.v > 5000) continue;
+      const anyMacro = got.p || got.c || got.f;
+      if (!anyMacro && !/^(?:calories|kcal|cals?|nutrition|macros?|per\s+\w+)\b/i.test(L[i]) && !/\b(?:per|each)\b/i.test(win)) continue;
+      if (/\b(?:under|less than|below|only|around|about|up to)\s+\d+\s*(?:kcal|cals?|calories)/i.test(win) && !anyMacro) continue;
+      const st = { kcal: got.kcal.v };
+      for (const k of ['p', 'c', 'f']) if (got[k] && got[k].v <= 500) st[k] = got[k].v;
+      const ctx = (L[a - 1] || '') + ' ' + win;
+      st.per = /\b(?:total|whole recipe|entire recipe|full recipe|in total|whole batch|per recipe|for the whole)\b/i.test(ctx) ? 'total' : 'portion';
+      fixStated(st, got);
+      return st;
+    }
+    return null;
+  }
+  // OCR slips: "5g F" read as "59 F", a "·" read as "4" ("·23g" → "433g"). 4 kcal per g of protein and carbs, 9 per g of fat.
+  function fixStated(st, got) {
+    if (st.p == null || st.c == null || st.f == null) return;
+    const at = (p, c, f) => 4 * p + 4 * c + 9 * f, err = (p, c, f) => Math.abs(at(p, c, f) - st.kcal) / st.kcal;
+    if (err(st.p, st.c, st.f) <= 0.15) return;
+    const vars = k => { const t = got[k], v = [st[k]]; if (!t.g && /^\d+9$/.test(t.raw)) v.push(+t.raw.slice(0, -1)); if (t.raw.length >= 3) v.push(+t.raw.slice(1)); return v; };
+    let best = null;
+    for (const p of vars('p')) for (const c of vars('c')) for (const f of vars('f')) { const e = err(p, c, f); if (!best || e < best.e) best = { p, c, f, e }; }
+    st.check = true;
+    if (best.e <= 0.06) { st.p = best.p; st.c = best.c; st.f = best.f; return; }
+    for (const k of ['p', 'c', 'f']) {
+      const fac = k === 'f' ? 9 : 4, rest = at(st.p, st.c, st.f) - fac * st[k], d = (st.kcal - rest) / fac;
+      if (d >= 0 && d <= 300 && String(Math.round(d)).slice(-1) === got[k].raw.slice(-1)) { st[k] = Math.round(d); return; }
+    }
+  }
+
   function parse(raw) {
-    const out = { title: '', serves: null, ingr: [], steps: [], notes: [] };
+    const out = { title: '', serves: null, ingr: [], steps: [], notes: [], stated: statedOf(raw) };
     curSteps = 0;
     let skipNext = false, lastBullet = false;
     let lines = String(raw || '').replace(/\r/g, '')
@@ -102,14 +160,22 @@ const RecipeText = (() => {
     for (let i = 0; i < lines.length; i++) {
       let s = lines[i];
       if (!s) { lastStepOpen = false; continue; }
-      if (isNoise(s)) continue;
+      // a real ingredient line under an ingredients heading ("1 cup mashed sweet potatoes (I roast at 400 for 50 minutes…)") is never skipped
+      const bq = stripBullet(s);
+      const protect = mode === 'ingr' && STARTS_QTY.test(bq) && !/^\d{1,2}:\d{2}/.test(bq) && !/^\d+(?:[.,]\d+)?\s*(?:servings?|portions?|people|persons?|kcal|kc\b|cals?\b|calories|mins?\b|minutes|hrs?\b|hours)/i.test(bq) && /[a-z]{3,}/i.test(core(bq));
+      if (isNoise(s) && !protect) continue;
       if (SOCIAL.test(s) || /^(#\w+\s*)+$/.test(s)) { if (/^#/.test(s) && sawSection) break; continue; }
       { const h = s.replace(/^[^a-z0-9\u0600-\u06ff]+/i, ''); if (h !== s && (H_ING.test(h) || H_STEP.test(h) || TABS.test(h))) s = h; }
       if (TABS.test(s)) { mode = null; sawSection = true; lastStepOpen = false; continue; }
       if (skipNext) { skipNext = false; if (s.length <= 24 && /\d/.test(s) && !/[a-z]{4,}/i.test(s.replace(/\b(?:protein|carbs?|fats?|fibre|fiber|kcal|cals?)\b/gi, ''))) continue; }
-      if ((s.match(/\b(protein|carbs?|carbohydrates?|fats?)\b/gi) || []).length >= 2 && /\d/.test(s) || /^(?:macros?|nutrition(?:al)?(?: info| facts)?|per (?:serving|portion))\b/i.test(s) || /\b\d+\s*g\s*[PCF]\b.*\b\d+\s*g\s*[PCF]\b/.test(s)) { const sv0 = servesOf(s); if (sv0 && !out.serves) out.serves = sv0; skipNext = true; continue; }
-      const sv = servesOf(s); if (sv && !out.serves) out.serves = sv;
-      if ((mode !== 'steps' || /\b(?:prep|cook|total)\s+time\b|\bserves\b|\bservings?\b/i.test(s)) && (sv || /^\d+\s*(?:mins?|minutes|hrs?|hours)\b/i.test(s) || /\b(?:prep|cook|total)\b.*\b\d+\s*(?:mins?|minutes|hrs?|hours)\b/i.test(s)) && s.length < 60 && !H_ING.test(s)) { if (/min|hour|hr/i.test(s)) out.notes.push(s); continue; }
+      if (!protect && ((s.match(/\d\s*g?\s*(?:of\s+)?(?:protein|carbs?|carbohydrates?|fats?)\b|\b(?:protein|carbs?|carbohydrates?|fats?)\s*[:\-]?\s*\d/gi) || []).length >= 2 || /^(?:macros?|nutrition(?:al)?(?: info| facts)?|per (?:serving|portion))\b/i.test(s) || /\b\d+\s*g\s*[PCF]\b.*\b\d+\s*g\s*[PCF]\b/.test(s))) { const sv0 = servesOf(s); if (sv0 && !out.serves) out.serves = sv0; skipNext = true; continue; }
+      const sv = protect ? null : servesOf(s); if (sv && !out.serves) out.serves = sv;
+      if (!protect && (mode !== 'steps' || /\b(?:prep|cook|total)\s+time\b|\bserves\b|\bservings?\b/i.test(s)) && (sv || /^\d+\s*(?:mins?|minutes|hrs?|hours)\b/i.test(s) || /\b(?:prep|cook|total)\b.*\b\d+\s*(?:mins?|minutes|hrs?|hours)\b/i.test(s)) && s.length < 60 && !H_ING.test(s)) {
+        if (/min|hour|hr/i.test(s)) out.notes.push(s);
+        // "Sweet potato brownies (makes 9)" is still the title
+        if (sv && !out.title && mode === null && !sawSection) { const tt = stripBullet(s).replace(/[(\[]?\s*\b(?:makes|serves|servings?|portions?|yields?)\b[^)\]]*[)\]]?/ig, ' ').replace(/[(\[][^)\]]*\b\d+\s*(?:servings?|portions?)\b[^)\]]*[)\]]/ig, ' ').replace(/[\s:\-–|!,]+$/, '').replace(/\s+/g, ' ').trim(); if (tt.length >= 3 && !/\d/.test(tt) && tt.split(' ').length <= 10) out.title = tt; }
+        continue;
+      }
       let m = H_ING.exec(s);
       if (m && (m[2] === '' || m[2].length > 2)) {
         mode = 'ingr'; sawSection = true;
@@ -122,7 +188,7 @@ const RecipeText = (() => {
         if (m[2]) addStepText(m[2]);
         continue;
       }
-      if (META.test(s) || /\b\d+\s*(?:kcal|cals?|calories)\b/i.test(s) || /\b[PCF]\s*:?\s*\d+\s*g\b.*\b[PCF]\s*:?\s*\d+\s*g\b/i.test(s)) {
+      if (!protect && (META.test(s) && (mode !== 'ingr' || /\d/.test(s)) || /\b\d+\s*(?:kcal|cals?|calories)\b/i.test(s) || /\b[PCF]\s*:?\s*\d+\s*g\b.*\b[PCF]\s*:?\s*\d+\s*g\b/i.test(s))) {
         if (/time|ready in/i.test(s)) out.notes.push(s);
         continue;
       }
@@ -133,7 +199,7 @@ const RecipeText = (() => {
         lastBullet = hasBullet;
         if (stepStart(b) && COOK_VERB.test(b)) { mode = 'steps'; addStepText(b); continue; }
         if (/:$/.test(b) && !/\d/.test(b)) { out.notes.push(b); continue; }          // "For the sauce:"
-        if (!looksIngr(b) && b.length > 60 && COOK_VERB.test(b)) { mode = 'steps'; addStepText(b); continue; }
+        if (!looksIngr(b) && b.length > 60 && COOK_VERB.test(b) || isStepLine(b)) { mode = 'steps'; addStepText(b); continue; }
         // a wrapped ingredient line ("1 tbsp olive oil, plus extra" / "for drizzling")
         if (out.ingr.length && /^[a-z(]/.test(b) && !STARTS_QTY.test(b) && b.split(' ').length <= 4 && /[,(]$|\bor$|\band$/.test(out.ingr[out.ingr.length - 1])) { out.ingr[out.ingr.length - 1] += ' ' + b; continue; }
         for (const p of splitInline(b)) { const t = amountFirst(ocrFix(p)); if (t) out.ingr.push(t); }
@@ -144,7 +210,7 @@ const RecipeText = (() => {
       // before any section header: title, ingredient-looking or step-looking lines
       const b = stripBullet(s);
       if (!out.title && !looksIngr(b) && !stepStart(b) && b.length >= 3 && b.length <= 80 && b.split(' ').length <= 12 && !/[.!?]$/.test(b)) { out.title = b.replace(/\s*[:\-–|]+$/, ''); continue; }
-      if ((stepStart(b) || numCap(b)) && COOK_VERB.test(b)) { mode = 'steps'; addStepText(b); continue; }
+      if ((stepStart(b) || numCap(b)) && COOK_VERB.test(b) || isStepLine(b)) { mode = 'steps'; addStepText(b); continue; }
       if (looksIngr(b)) { out.ingr.push(amountFirst(ocrFix(b))); continue; }
       if (COOK_VERB.test(b.split(' ').slice(0, 2).join(' ')) && (b.length > 25 || sawSection)) { mode = 'steps'; addStepText(b); continue; }
       if (/\b\d+\s*(?:mins?|minutes|hrs?|hours)\b/i.test(b) && b.length < 60) out.notes.push(b);
@@ -156,7 +222,7 @@ const RecipeText = (() => {
       .map(s => / CHK /.test(s) ? s.replace(/\s*CHK\s*/, ' ') + ' (check the amount)' : s);
     return out;
   }
-  return { parse, amountFirst, ocrFix, clean };
+  return { statedOf, parse, amountFirst, ocrFix, clean };
 })();
 
 /* ---------- read text from pictures (on the phone, nothing is uploaded) ---------- */
@@ -319,7 +385,7 @@ const Import = (() => {
     if (stop) return;
     const R = RecipeText.parse(text);
     if (!R.ingr.length && !R.steps.length) return showFallback(imgs, 'I couldn’t find a recipe in that picture. Make sure the ingredients are in the screenshot, or copy the text yourself:', src);
-    Food.openEditor(null, { name: R.title, serves: R.serves, lines: R.ingr, steps: R.steps, notes: R.notes.slice(0, 3).join(' · '), imgs, src: src || '', from: 'picture' });
+    Food.openEditor(null, { name: R.title, serves: R.serves, lines: R.ingr, steps: R.steps, notes: R.notes.slice(0, 3).join(' · '), imgs, src: src || '', from: 'picture', stated: R.stated, raw: text });
   }
   function showFallback(imgs, msg, src) {
     openSheet(`<h3>Copy the text instead<span class="grow"></span>${CLOSE}</h3>
@@ -340,9 +406,9 @@ const Import = (() => {
     $('#sheetBox').onclick = e => {
       if (e.target.closest('[data-sa=close]')) return closeSheet();
       if (!e.target.closest('[data-sa=pt-go]')) return;
-      const R = RecipeText.parse($('#pt-text').value);
+      const T = $('#pt-text').value, R = RecipeText.parse(T);
       if (!R.ingr.length && !R.steps.length) return toast('I couldn’t find ingredients in that text.');
-      Food.openEditor(null, { name: R.title, serves: R.serves, lines: R.ingr, steps: R.steps, notes: R.notes.slice(0, 3).join(' · '), imgs: imgs || [], src: src || '', from: 'text' });
+      Food.openEditor(null, { name: R.title, serves: R.serves, lines: R.ingr, steps: R.steps, notes: R.notes.slice(0, 3).join(' · '), imgs: imgs || [], src: src || '', from: 'text', stated: R.stated, raw: T });
     };
   }
   function openLink() {
@@ -360,10 +426,10 @@ const Import = (() => {
       try {
         const P = await RecipeLink.fetchPage(u);
         if (P.kind === 'recipe' && (P.ingredients || []).length) {
-          return Food.openEditor(null, { name: P.title || '', serves: P.serves || null, lines: P.ingredients, steps: P.steps || [], notes: '', imgs: [], img: P.image || '', src: P.url || u, from: 'link' });
+          return Food.openEditor(null, { name: P.title || '', serves: P.serves || null, lines: P.ingredients, steps: P.steps || [], notes: '', imgs: [], img: P.image || '', src: P.url || u, from: 'link', stated: P.nutrition ? Object.assign({ per: 'portion' }, P.nutrition) : null });
         }
         const R = RecipeText.parse((P.title ? P.title + '\n' : '') + (P.text || ''));
-        if (R.ingr.length) return Food.openEditor(null, { name: R.title || P.title || '', serves: R.serves, lines: R.ingr, steps: R.steps, notes: R.notes.slice(0, 3).join(' · '), imgs: [], img: P.image || '', src: P.url || u, from: 'link' });
+        if (R.ingr.length) return Food.openEditor(null, { name: R.title || P.title || '', serves: R.serves, lines: R.ingr, steps: R.steps, notes: R.notes.slice(0, 3).join(' · '), imgs: [], img: P.image || '', src: P.url || u, from: 'link', stated: R.stated, raw: P.text || '' });
         noRecipe(u, P);
       } catch (x) {
         b.disabled = false;

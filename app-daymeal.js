@@ -39,7 +39,8 @@ const DayMeal = (() => {
     const c = FoodCfg.get(), dk = withDrinks ? Math.round(drinksKcal()) : 0, K = Math.max(500, c.kcal - dk);
     return { K, P: K * c.split[0] / 400, F: K * c.split[1] / 900, C: K * c.split[2] / 400, dk, day: c.kcal };
   }
-  const total = parts => { const t = Nut.zero(); for (const p of parts) { const f = p.f || Foods.byId(p.fid); if (f && p.g) Nut.add(t, Nut.scale(f.n, p.g)); } return t; };
+  // p.adj: the recipe gave its own calories/macros, so its ingredients are counted to match them
+  const total = parts => { const t = Nut.zero(); for (const p of parts) { const f = p.f || Foods.byId(p.fid); if (f && p.g) { const x = Nut.scale(f.n, p.g); if (p.adj) for (const k in p.adj) x[k] *= p.adj[k]; Nut.add(t, x); } } return t; };
   // how far a set of grams is from the day's targets
   function cost(t, T, w) {
     const r = (a, b) => (a - b) / b;
@@ -137,7 +138,9 @@ const DayMeal = (() => {
     const base = (r.ingr || []).filter(i => i.g && (i.fid || i.n100)).map(i => ({ fid: i.fid, f: Foods.byId(i.fid) || { id: i.fid || 'x', name: i.name || i.text, n: i.n100, u: {} }, g0: i.g, text: i.text }));
     const per = Recipes.total(r);
     let s = per.kcal > 0 ? T.K / per.kcal : 1;
-    const parts = base.map(b => ({ role: 'recipe', fid: b.fid, f: b.f, g: b.g0 * s, text: b.text }));
+    const raw = Recipes.total(r, true), adj = {};
+    if (r.stated && r.stated.kcal > 0) for (const k of ['kcal', 'p', 'c', 'f']) if (r.stated[k] != null && raw[k] > 0) adj[k] = r.stated[k] / raw[k];
+    const parts = base.map(b => Object.assign({ role: 'recipe', fid: b.fid, f: b.f, g: b.g0 * s, text: b.text }, Object.keys(adj).length ? { adj } : {}));
     let y = null, ymax = 400;
     const inRecipe = () => parts.filter(p => p.role === 'recipe' && p.fid === 'greek_yogurt_0').reduce((a, p) => a + p.g, 0);
     if (boost && Foods.byId('greek_yogurt_0')) { y = { role: 'yogurt', fid: 'greek_yogurt_0', f: Foods.byId('greek_yogurt_0'), g: 0, free: true, min: 0, max: 400, step: 1 }; parts.push(y); }
@@ -234,7 +237,8 @@ const DayMeal = (() => {
   function asRecipe() {
     return { name: RES.name + (ST.mode === 'make' ? '' : ' — sized for the day'), serves: ST.meals, meal: ST.meals === 1 ? 'l' : 'l',
       ingr: RES.parts.map(p => ({ text: fmtG(p.g) + ' ' + p.f.name, name: p.f.name, fid: p.f.id, g: Math.round(p.g * 10) / 10, n100: p.f.n })),
-      steps: RES.steps.slice(), notes: `Made for a ${ST.meals}-meal day: about ${Math.round(RES.t.kcal)} kcal and ${Math.round(RES.t.p)} g protein in total.` };
+      steps: RES.steps.slice(), notes: `Made for a ${ST.meals}-meal day: about ${Math.round(RES.t.kcal)} kcal and ${Math.round(RES.t.p)} g protein in total.`,
+      stated: RES.parts.some(p => p.adj) ? { kcal: Math.round(RES.t.kcal), p: Math.round(RES.t.p), c: Math.round(RES.t.c), f: Math.round(RES.t.f) } : null };
   }
   let savedId = null;
   function save() { if (savedId && Recipes.get(savedId)) return savedId; savedId = Recipes.save(asRecipe()); return savedId; }
